@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -41,7 +42,13 @@ const FRESH: Duration = Duration::from_secs(2);
 /// user can be told before the command runs. Returns `None` if no target
 /// exists, because then there is nothing to lose.
 pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<Manifest>> {
-    let deleted = existing(request.cwd, request.targets);
+    // `rm -r link/` follows the link and deletes what is in the folder. Save
+    // both, and `finish` drops whichever was left alone.
+    let slashed = request.targets.iter();
+    let slashed = slashed.filter(|t| t.as_os_str().as_bytes().ends_with(b"/"));
+    let followed = slashed.filter_map(|t| fs::canonicalize(request.cwd.join(t)).ok());
+    let targets: Vec<PathBuf> = request.targets.iter().cloned().chain(followed).collect();
+    let deleted = existing(request.cwd, &targets);
     let overwritten = existing(request.cwd, request.overwrites);
     // Moves come first, because undo must empty a place before refilling it.
     let mut entries = moves(request);

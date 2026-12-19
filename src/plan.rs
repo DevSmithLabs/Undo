@@ -92,6 +92,13 @@ pub fn cp(args: &[OsString], cwd: &Path) -> Plan {
             found: Vec::new(),
         };
         walk.visit(&from, &to, true);
+        // On macOS, `cp -R notes/ backup` copies what is in the folder.
+        if MACOS
+            && from.as_os_str().as_bytes().ends_with(b"/")
+            && let Some(folder) = to.parent()
+        {
+            walk.visit(&from, folder, true);
+        }
         for path in walk.found {
             plan.overwrites.extend(typed.backup_of(&path));
             plan.overwrites.push(path);
@@ -267,15 +274,12 @@ impl Typed {
                 pairs.push((source, folder.join(inside)));
                 continue;
             }
-            match last_name(&source) {
+            let to = match last_name(&source) {
                 // `cp -r notes/. backup` copies what is in the folder.
-                None => pairs.push((source.clone(), folder.clone())),
-                Some(name) => pairs.push((source.clone(), folder.join(name))),
-            }
-            // So does `cp -R notes/ backup`, but only on macOS.
-            if MACOS && source.as_os_str().as_bytes().ends_with(b"/") {
-                pairs.push((source, folder.clone()));
-            }
+                None => folder.clone(),
+                Some(name) => folder.join(name),
+            };
+            pairs.push((source, to));
         }
         pairs
     }
@@ -322,9 +326,7 @@ mod tests {
         check(&["-f", "--", "-a", "b"], &[("/none/-a", "/none/b")]);
         check(&["a", "b", "/"], &[("/none/a", "/a"), ("/none/b", "/b")]);
         check(&["a", "b", "c"], &[]);
-        if !MACOS {
-            check(&["x/y/", "/"], &[("/none/x/y/", "/y")]);
-        }
+        check(&["x/y/", "/"], &[("/none/x/y/", "/y")]);
         check(&["-t", "/", "a"], &[("/none/a", "/a")]);
         check(&["-vt/", "a"], &[("/none/a", "/a")]);
         check(&["--target-directory=/", "a"], &[("/none/a", "/a")]);

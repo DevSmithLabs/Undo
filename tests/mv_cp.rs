@@ -85,10 +85,8 @@ fn mv_brings_back_what_it_replaced() {
     reversed("echo A > a; echo B > b", "mv a b");
     reversed("echo A > a; echo B > b; chmod 600 b", "mv -f a b");
     reversed("mkdir d; echo A > a; echo B > d/a", "mv a d");
-    reversed("mkdir d; echo A > a; echo B > d/a", "mv -t d a");
     reversed("echo A > a; echo T > t; ln -s t b", "mv a b");
     reversed("echo A > a; ln a b", "mv a b 2>/dev/null; true");
-    reversed("mkdir a b; echo X > a/x", "mv -T a b");
 }
 
 #[test]
@@ -119,7 +117,9 @@ fn mv_of_folders_and_odd_names() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn mv_with_backups() {
+fn mv_with_gnu_options() {
+    reversed("mkdir d; echo A > a; echo B > d/a", "mv -t d a");
+    reversed("mkdir a b; echo X > a/x", "mv -T a b");
     reversed("echo A > a; echo B > b; echo O > b~", "mv -b a b");
     reversed("echo A > a; echo B > b; echo O > b.old", "mv -S .old a b");
     reversed("mkdir a b b~; echo X > a/x; echo Y > b/y", "mv -bT a b");
@@ -193,6 +193,7 @@ fn cp_of_folders() {
         echo old > d/s/x; echo old > d/s/in/y; echo mine > d/s/in/z";
     reversed(setup, "cp -r s d");
     reversed(setup, "cp -R s/. d/s");
+    reversed(setup, "cp -R s/ d/s");
     reversed(setup, "cp -Rp s/in d/s");
     // Folders that contain themselves, twice over, through links.
     let setup = "mkdir s d; echo 1 > s/x; echo 2 > d/x

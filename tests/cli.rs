@@ -200,6 +200,27 @@ fn unfinished_commands_fail_and_say_so() {
     }
 }
 
+/// The slash makes `rm` follow the link and delete what is inside the folder.
+#[test]
+fn a_link_to_a_folder_typed_with_a_slash() {
+    let home = Home::new();
+    let setup = "mkdir real; echo precious > real/p.txt; ln -s real link";
+    for typed in ["link/", "link//", "./link/"] {
+        home.shell(setup);
+        let out = home.shell(&format!("rm -rf {typed}; undo; cat real/p.txt link/p.txt"));
+        let text = stdout(&out);
+        assert!(text.ends_with("precious\nprecious\n"), "{typed}: {out:?}");
+        home.shell("command rm -rf real link");
+    }
+    // Without the slash, only the link goes.
+    home.shell(&format!("{setup}; rm -rf link; undo"));
+    assert!(home.work().join("link").is_symlink());
+    assert_eq!(
+        fs::read_to_string(home.work().join("link/p.txt")).unwrap(),
+        "precious\n"
+    );
+}
+
 // ---- Cleanup
 
 #[test]
