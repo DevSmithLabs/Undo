@@ -2,6 +2,8 @@
 name = "undo"
 version = "0.0.0"
 edition = "2024"
+# The oldest Rust that works: file locks arrived in 1.89.
+rust-version = "1.89"
 description = "Bring back files lost to a bad rm, mv or cp"
 repository = "https://github.com/DevSmithLabs/Undo"
 license = "MIT"

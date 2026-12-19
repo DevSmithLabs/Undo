@@ -18,7 +18,7 @@ Your teammate's role: [genius-mu.md](genius-mu.md)
 - [x] (b) `snap rm`, `finish` and `undo`
 - [x] (c) `snap mv` and `snap cp`, including files they overwrite
 - [x] (d) `undo gc` (7 days by default, plus a total size cap) and `undo purge`
-- [ ] (e) `docs/architecture.md`
+- [x] (e) `docs/architecture.md`
 
 ## Rules for the engine
 
