@@ -17,13 +17,13 @@ Read these first:
 
 None of these need the engine to be finished.
 
-1. **Fix the README.** The title is invisible because GitHub hides `<name>`, the install command does not work, and it says `rm`, `mv` and `cp` are already covered. Mark them as planned.
+1. ~~Fix the README.~~ Done. Keep it accurate as features land.
 2. **Set up CI.** Use GitHub Actions to build and test on Linux and macOS for every pull request. Neither of us has a Mac, so this is our only regular Mac testing. It needs the Rust skeleton from mannietech, which comes first.
 3. **Write the `rm` hook for zsh.** Start with the most important test: if our tool is missing or crashes, `rm` still works normally.
 
 ## Your tasks
 
-- [ ] (a) README fixes
+- [x] (a) README fixes
 - [ ] (a) CI on Linux and macOS, with real zsh tests
 - [ ] (b) zsh hook for `rm`
 - [ ] (c) zsh hooks for `mv` and `cp`

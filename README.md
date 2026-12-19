@@ -1,63 +1,116 @@
-# <name>
+<div align="center">
 
-**Undo what your last shell command did to your files.**
+<img src="assets/logo.png" alt="DevSmithLabs logo" width="132">
 
-`rm`, `mv` and `cp` snapshot what they're about to change. When you make a mistake, run `undo` and it comes back.
+# Undo
 
-> ⚠️ **Status: early development.** Not ready for production use. Don't rely on it to protect irreplaceable data yet.
+**Bring back files lost to a bad `rm`, `mv` or `cp`.**
 
-<!-- Add a 10–15 second demo GIF here: delete a folder → run `undo` → it's back -->
+One command. No root. Nothing running in the background.
+
+![Status: early development](https://img.shields.io/badge/status-early_development-FF6A0A?style=flat-square&labelColor=05080D)
+![Target platforms: Linux and macOS](https://img.shields.io/badge/targets-Linux_%7C_macOS-FFB31A?style=flat-square&labelColor=05080D)
+![Language: Rust](https://img.shields.io/badge/built_with-Rust-FF6A0A?style=flat-square&labelColor=05080D)
+
+[Why](#why) · [How it works](#how-it-works) · [Safety](#safety-rules) · [Limits](#limits) · [Comparison](#comparison) · [Roadmap](#roadmap)
+
+</div>
 
 ---
 
+> [!IMPORTANT]
+> **There is nothing to install yet.** This page describes the tool we are building. Follow the [roadmap](#roadmap) for progress, and keep using backups.
+
+```console
+$ rm -rf thesis/
+$ undo
+Restored thesis/ (42 files)
+```
+
+<sub>Planned behavior. A real recording will replace this example when the first version works.</sub>
+
 ## Why
 
-You've probably done this at least once: deleted the wrong folder, overwritten a file with `mv`, or let a script (or an AI coding agent) remove files that git never tracked. Normal `rm` has no undo. `<name>` adds one.
+The terminal doesn't ask twice. Delete the wrong folder, or move a file over one you needed, and it's gone. Git only helps if you had committed it.
 
-## Quick start
-
-```bash
-# Install (Linux / macOS)
-curl -fsSL <install-url> | sh
-
-# Enable the shell hook (zsh)
-echo 'eval "$(<name> init zsh)"' >> ~/.zshrc && exec zsh
-```
-
-Then use your shell as normal:
-
-```bash
-rm -rf my-project/     # oops
-undo                   # restored
-```
-
-## Commands
-
-| Command          | What it does                |
-| ---------------- | --------------------------- |
-| `undo`           | Reverse the last action     |
-| `undo list`      | Show recent actions         |
-| `undo show <id>` | Show what an action changed |
-| `undo gc`        | Delete old snapshots        |
-| `undo purge`     | Delete all snapshots        |
-
-## What it covers
-
-- ✅ `rm`, `mv`, `cp` overwrite (zsh, interactive shell)
-- 🚧 bash and fish
-- 🚧 `git reset --hard`, `git clean`
-- 🚧 AI coding agent sessions
+Undo is designed to save a copy just before the damage happens. You keep typing the commands you already know, and when one goes wrong, you type `undo`.
 
 ## How it works
 
-1. A shell hook runs before risky commands.
-2. It copies the files the command will touch into a snapshot store (`~/.local/share/<name>/`).
-3. It records the action in a journal.
-4. `undo` reads the journal and restores the files.
+```mermaid
+flowchart LR
+    A["You type<br/>rm, mv or cp"] --> B["Undo saves<br/>the affected files"]
+    B --> C["Your command<br/>runs as normal"]
+    C -. "made a mistake?" .-> D["undo"]
+    D --> E["Files return"]
+```
 
-Old snapshots are cleaned up automatically by age and size.
+1. **A small zsh hook** catches `rm`, `mv` and `cp`. It runs after zsh expands `*.txt` and `$VAR`, so it sees the real file names.
+2. **The affected files are saved** to a private folder that only you can read. Where the disk supports instant clones, saving takes almost no time or space.
+3. **Your command runs normally.** If saving fails, you get a warning and the command still runs.
+4. **`undo` puts the files back.** Old copies are removed by age and total size.
 
-## Limitations (please read)
+## Planned commands
 
-- Only commands run through your **interactive shell** are captured. Cron jobs, scripts without the hook, GUI apps and some agent tools are not.
-- It's not a backup. It protects against recent accidents, not disk failure or long-term
+| Command | What it will do |
+| :-- | :-- |
+| `undo` | Reverse the last action |
+| `undo list` | Show recent actions |
+| `undo show <id>` | Show what an action changed |
+| `undo gc` | Remove old saved copies |
+| `undo purge` | Remove every saved copy |
+
+## Safety rules
+
+A tool that prevents data loss must never cause it. Every change to this project is held to these rules:
+
+- **Newer work is never overwritten.** If a file has changed since, the old version is restored beside it.
+- **Your command is never blocked or altered,** even if Undo fails.
+- **Saved copies stay private,** readable only by your user account.
+- **No telemetry and no network calls.**
+- **No silent gaps.** If a file is too large to save, you are told before the command runs.
+
+## Limits
+
+Undo is a safety net, not a backup. By design, it won't catch:
+
+- Files removed by scripts, `xargs`, `sudo rm` or `command rm`
+- Changes made by graphical apps or scheduled jobs
+- Disk failure, or anything older than the cleanup limits
+
+Deleted files will keep using disk space until their saved copies are cleaned up. The first version supports zsh only.
+
+## Comparison
+
+Other tools already do parts of this well. Pick the one that fits you:
+
+| If you want to | Look at |
+| :-- | :-- |
+| Undo on Linux today, including deletions inside scripts | [edaywalid/undo](https://github.com/edaywalid/undo) |
+| Replace `rm` with a trash can | [gomi](https://github.com/babarot/gomi) |
+| Protect work inside git repositories | [gitundo](https://github.com/xrchris7/gitundo) |
+| Undo `rm`, `mv` and `cp` on both Linux and macOS, without root or a daemon | This project, once it's ready |
+
+We tested two of the closest alternatives. The results, including where they beat our design, are in the [competition notes](docs/competition.md).
+
+## Roadmap
+
+- [x] Research existing tools
+- [ ] Save and restore engine, with tests
+- [ ] zsh hook for `rm`
+- [ ] Support for `mv` and `cp`
+- [ ] `list`, `show`, `gc` and `purge`
+- [ ] Installer and first release
+- [ ] Later: bash, fish and destructive git commands
+
+## Get involved
+
+**Have you ever lost a file to `rm`, `mv` or `cp`?** [Tell us what happened](https://github.com/DevSmithLabs/Undo/issues/new). Real stories decide what we build first.
+
+**Do you use a Mac?** We develop on Linux and need early macOS testers. [Open an issue](https://github.com/DevSmithLabs/Undo/issues/new) and say hello.
+
+---
+
+<div align="center">
+<sub>Built by <a href="https://github.com/DevSmithLabs">DevSmithLabs</a>: <a href="https://github.com/mannietech15">mannietech15</a> and <a href="https://github.com/Genius-mu">Genius-mu</a></sub>
+</div>
