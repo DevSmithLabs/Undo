@@ -1,33 +1,27 @@
 <div align="center">
 
-<img src="assets/undo-logo.svg" alt="Undo logo" width="132">
+<br>
 
-# Undo
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/undo-wordmark-light.svg">
+  <img src="assets/undo-wordmark-dark.svg" alt="Undo" width="380">
+</picture>
 
-**Bring back files lost to a bad `rm`, `mv` or `cp`.**
+<h3>Deleted the wrong folder? Type <code>undo</code>.</h3>
 
-One command. No root. Nothing running in the background.
+<p>Undo brings back files lost to a bad <code>rm</code>, <code>mv</code> or <code>cp</code>.<br>
+No root access, and nothing running in the background.</p>
 
-![Status: early development](https://img.shields.io/badge/status-early_development-FF6A0A?style=flat-square&labelColor=05080D)
-![Target platforms: Linux and macOS](https://img.shields.io/badge/targets-Linux_%7C_macOS-FFB31A?style=flat-square&labelColor=05080D)
-![Language: Rust](https://img.shields.io/badge/built_with-Rust-FF6A0A?style=flat-square&labelColor=05080D)
+<img src="assets/undo-demo.svg" alt="Animation: rm -rf thesis/ makes four files disappear, then undo brings them all back" width="860">
 
-[Why](#why) · [How it works](#how-it-works) · [Safety](#safety-rules) · [Limits](#limits) · [Comparison](#comparison) · [Roadmap](#roadmap)
+<sub>An illustration of the planned behavior, not a recording.</sub>
+
+**[How it works](#how-it-works)** &nbsp;&nbsp;&nbsp; **[Safety rules](#safety-rules)** &nbsp;&nbsp;&nbsp; **[Comparison](#comparison)** &nbsp;&nbsp;&nbsp; **[Roadmap](#roadmap)**
 
 </div>
 
----
-
 > [!IMPORTANT]
-> **There is nothing to install yet.** This page describes the tool we are building. Follow the [roadmap](#roadmap) for progress, and keep using backups.
-
-```console
-$ rm -rf thesis/
-$ undo
-Restored thesis/ (42 files)
-```
-
-<sub>Planned behavior. A real recording will replace this example when the first version works.</sub>
+> **Undo is in early development, and there is nothing to install yet.** We are building it in Rust for Linux and macOS, starting with zsh. Follow the [roadmap](#roadmap), and keep using backups.
 
 ## Why
 
