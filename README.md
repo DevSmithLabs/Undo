@@ -7,26 +7,26 @@
 
 <h3>Deleted the wrong folder? Type <code>undo</code>.</h3>
 
-<p>Undo brings back files lost to a bad <code>rm</code>, <code>mv</code> or <code>cp</code>.<br>
-No root access, and nothing running in the background.</p>
+<p>Undo brings back files lost to a bad <code>rm</code>, <code>mv</code> or <code>cp</code>. No root access, and nothing running in the background.</p>
 
 <p>
-<img alt="Built with Rust 1.89 or newer" src="https://img.shields.io/badge/Rust-1.89%2B-2F74FF?style=flat-square&labelColor=0d1b2e&logo=rust&logoColor=white">
-<img alt="Shell: zsh" src="https://img.shields.io/badge/Shell-zsh-2F74FF?style=flat-square&labelColor=0d1b2e&logo=zsh&logoColor=white">
-<img alt="Runs on Linux" src="https://img.shields.io/badge/Linux-supported-2F74FF?style=flat-square&labelColor=0d1b2e&logo=linux&logoColor=white">
-<img alt="macOS support is experimental" src="https://img.shields.io/badge/macOS-experimental-2F74FF?style=flat-square&labelColor=0d1b2e&logo=apple&logoColor=white">
-<br>
-<a href="https://github.com/DevSmithLabs/Undo/actions/workflows/ci.yml"><img alt="Test results on main" src="https://img.shields.io/github/actions/workflow/status/DevSmithLabs/Undo/ci.yml?branch=main&style=flat-square&label=Tests&labelColor=0d1b2e&logo=githubactions&logoColor=white"></a>
-<img alt="Status: in development" src="https://img.shields.io/badge/Status-in%20development-475569?style=flat-square&labelColor=0d1b2e">
+<img height="26" alt="Built with Rust 1.89 or newer" src="https://img.shields.io/badge/Rust-1.89%2B-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=rust&logoColor=white">
+<img height="26" alt="Shell: zsh" src="https://img.shields.io/badge/Shell-zsh-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=zsh&logoColor=white">
+<img height="26" alt="Runs on Linux" src="https://img.shields.io/badge/Linux-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=linux&logoColor=white">
+<img height="26" alt="macOS support is early and needs testers" src="https://img.shields.io/badge/macOS-early-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=apple&logoColor=white">
+<a href="https://github.com/DevSmithLabs/Undo/actions/workflows/ci.yml"><img height="26" alt="Test results on main" src="https://img.shields.io/github/actions/workflow/status/DevSmithLabs/Undo/ci.yml?branch=main&style=for-the-badge&label=Tests&labelColor=0d1b2e&logo=githubactions&logoColor=white"></a>
+<img height="26" alt="Status: early development" src="https://img.shields.io/badge/Status-early-475569?style=for-the-badge&labelColor=0d1b2e">
 </p>
 
-<p>
-<a href="#how-it-works"><b>How it works</b></a> &nbsp;·&nbsp;
-<a href="#safety-rules"><b>Safety rules</b></a> &nbsp;·&nbsp;
-<a href="#comparison"><b>Comparison</b></a> &nbsp;·&nbsp;
-<a href="#roadmap"><b>Roadmap</b></a> &nbsp;·&nbsp;
-<a href="docs/architecture.md"><b>Architecture</b></a>
-</p>
+<table>
+<tr>
+<td align="center" width="170"><a href="#how-it-works"><b>How it works</b></a></td>
+<td align="center" width="170"><a href="#safety-rules"><b>Safety rules</b></a></td>
+<td align="center" width="170"><a href="#comparison"><b>Comparison</b></a></td>
+<td align="center" width="170"><a href="#roadmap"><b>Roadmap</b></a></td>
+<td align="center" width="170"><a href="docs/architecture.md"><b>Architecture</b></a></td>
+</tr>
+</table>
 
 </div>
 
