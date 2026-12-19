@@ -60,7 +60,8 @@ pub struct Entry {
     /// How many files, folders and symlinks were saved, including this one.
     pub items: u64,
     /// Where the copy is, relative to the action's folder.
-    pub saved_as: Option<String>,
+    #[serde(with = "os_path_opt")]
+    pub saved_as: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped_reason: Option<String>,
     /// Saved, but with something the user should know about.

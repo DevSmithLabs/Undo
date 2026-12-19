@@ -17,6 +17,7 @@ use undo::copy::{Limits, remove_tree};
 use undo::error::Error;
 use undo::manifest::{Change, Manifest, State};
 use undo::restore::{Outcome, restore};
+use undo::settle::finish;
 use undo::snapshot::{Request, save};
 use undo::store::Store;
 
@@ -30,11 +31,20 @@ struct Sandbox {
     root: PathBuf,
     work: PathBuf,
     store: Store,
+    by_link: bool,
 }
 
 impl Sandbox {
+    /// Saves the way `rm` does, by hard link where that is safe.
     fn new() -> Self {
         Self::at(&std::env::temp_dir())
+    }
+
+    /// Saves by real copy, as happens between two disks.
+    fn copying() -> Self {
+        let mut sandbox = Self::new();
+        sandbox.by_link = false;
+        sandbox
     }
 
     fn at(base: &Path) -> Self {
@@ -46,7 +56,12 @@ impl Sandbox {
         let store = Store::open(&root.join("store")).unwrap();
         // macOS temp folders sit behind a symlink; compare real paths.
         let work = fs::canonicalize(work).unwrap();
-        Self { root, work, store }
+        Self {
+            root,
+            work,
+            store,
+            by_link: true,
+        }
     }
 
     fn path(&self, name: impl AsRef<Path>) -> PathBuf {
@@ -68,6 +83,7 @@ impl Sandbox {
             args: &args,
             cwd: &self.work,
             targets: &targets,
+            by_link: self.by_link,
         };
         save(&self.store, &request, limits).unwrap()
     }
@@ -77,16 +93,29 @@ impl Sandbox {
         self.try_save(&targets, LIMITS).expect("something to save")
     }
 
-    /// Saves one item, deletes it as `rm -rf` would, and restores it.
-    fn round_trip(&self, name: impl AsRef<OsStr>) {
-        let name = name.as_ref();
+    /// Saves one item, deletes it as `rm -rf` would, and restores it. Does so
+    /// once by link and once by copy.
+    fn round_trip(&mut self, name: impl AsRef<OsStr>) {
+        for by_link in [true, false] {
+            self.by_link = by_link;
+            self.one_round_trip(name.as_ref());
+        }
+    }
+
+    fn one_round_trip(&self, name: &OsStr) {
         let before = describe(&self.path(name));
         let action = self.try_save(&[name], LIMITS).expect("something to save");
-        remove_tree(&self.path(name)).unwrap();
+        self.delete(&self.path(name));
+        assert!(finish(&self.store, &action.id, 0).unwrap());
         let outcomes = restore(&self.store, &action.id).unwrap();
         assert_eq!(outcomes, [Outcome::Restored(self.path(name))]);
         assert_eq!(describe(&self.path(name)), before);
         self.assert_no_leftovers();
+    }
+
+    /// Like `rm -rf`: unlinks, without touching the files themselves.
+    fn delete(&self, path: &Path) {
+        remove_tree(path).unwrap();
     }
 
     fn assert_no_leftovers(&self) {
@@ -134,7 +163,7 @@ fn read(path: &Path) -> String {
 
 #[test]
 fn file_comes_back_with_mode_and_time() {
-    let s = Sandbox::new();
+    let mut s = Sandbox::new();
     let file = s.write("secret.key", "top secret");
     fs::set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
     File::open(&file)
@@ -146,7 +175,7 @@ fn file_comes_back_with_mode_and_time() {
 
 #[test]
 fn special_permission_bits_come_back() {
-    let s = Sandbox::new();
+    let mut s = Sandbox::new();
     let tool = s.write("tool", "#!/bin/sh\n");
     fs::set_permissions(&tool, Permissions::from_mode(0o4755)).unwrap();
     s.round_trip("tool");
@@ -157,7 +186,7 @@ fn special_permission_bits_come_back() {
 
 #[test]
 fn folder_with_everything_in_it_comes_back() {
-    let s = Sandbox::new();
+    let mut s = Sandbox::new();
     s.write("d/a.txt", "a");
     s.write("d/deep/er/b.txt", "b");
     s.write("d/empty.txt", "");
@@ -171,7 +200,7 @@ fn folder_with_everything_in_it_comes_back() {
 
 #[test]
 fn a_symlink_is_saved_itself_not_its_target() {
-    let s = Sandbox::new();
+    let mut s = Sandbox::new();
     s.write("real/precious.txt", "still here");
     symlink("real", s.path("link")).unwrap();
     s.round_trip("link");
@@ -180,7 +209,7 @@ fn a_symlink_is_saved_itself_not_its_target() {
 
 #[test]
 fn unusual_names_come_back() {
-    let s = Sandbox::new();
+    let mut s = Sandbox::new();
     let names = [
         "-rf",
         "two words",
@@ -199,7 +228,7 @@ fn unusual_names_come_back() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_name_that_is_not_text_comes_back() {
-    let s = Sandbox::new();
+    let mut s = Sandbox::new();
     let name = OsString::from_vec(b"caf\xe9.txt".to_vec());
     s.write(&name, "latin-1");
     s.round_trip(&name);
@@ -207,7 +236,7 @@ fn a_name_that_is_not_text_comes_back() {
 
 #[test]
 fn hard_links_inside_a_folder_stay_linked() {
-    let s = Sandbox::new();
+    let mut s = Sandbox::new();
     s.write("d/one", "shared");
     fs::hard_link(s.path("d/one"), s.path("d/two")).unwrap();
     s.round_trip("d");
@@ -236,7 +265,7 @@ fn random_folders_come_back() {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         (seed >> 33) % below
     };
-    let s = Sandbox::new();
+    let mut s = Sandbox::new();
     for _ in 0..15 {
         let mut folders = vec![PathBuf::from("tree")];
         fs::create_dir(s.path("tree")).unwrap();
@@ -279,6 +308,7 @@ fn works_when_the_store_is_on_another_disk() {
         args: &[],
         cwd: &s.work,
         targets: &targets,
+        by_link: false,
     };
     let action = save(&other.store, &request, LIMITS).unwrap().unwrap();
     remove_tree(&s.path("d")).unwrap();
@@ -293,6 +323,7 @@ fn a_recreated_file_is_kept_and_the_old_one_goes_beside_it() {
     let s = Sandbox::new();
     let file = s.write("notes.txt", "old");
     let action = s.save(&["notes.txt"]);
+    fs::remove_file(&file).unwrap();
     fs::write(&file, "newer work").unwrap();
     let placed = s.path(format!("notes.txt.restored-{}", action.id));
     assert_eq!(
@@ -313,6 +344,7 @@ fn a_recreated_folder_is_not_merged_into() {
     s.write("d/old.txt", "old");
     let action = s.save(&["d"]);
     remove_tree(&s.path("d")).unwrap();
+    finish(&s.store, &action.id, 0).unwrap();
     // Even an empty folder counts as something in the way.
     fs::create_dir(s.path("d")).unwrap();
     restore(&s.store, &action.id).unwrap();
@@ -339,6 +371,7 @@ fn the_beside_name_can_be_taken_too() {
     let s = Sandbox::new();
     let file = s.write("f", "old");
     let action = s.save(&["f"]);
+    fs::remove_file(&file).unwrap();
     fs::write(&file, "newer").unwrap();
     let first = s.write(format!("f.restored-{}", action.id), "also mine");
     restore(&s.store, &action.id).unwrap();
@@ -384,7 +417,7 @@ fn racing_another_program_never_loses_either_file() {
 
 #[test]
 fn too_large_is_refused_with_a_reason_and_leaves_nothing() {
-    let s = Sandbox::new();
+    let s = Sandbox::copying();
     s.write("small", "ok");
     // A sparse file: huge on paper, nothing on disk.
     let big = File::create(s.path("big")).unwrap();
@@ -400,6 +433,7 @@ fn too_large_is_refused_with_a_reason_and_leaves_nothing() {
         assert!(big.skipped_reason.as_ref().unwrap().contains("limit"));
         assert!(!s.store.action_dir(&action.id).join("data/0").exists());
         fs::remove_file(s.path("small")).unwrap();
+        fs::remove_file(s.path("big")).unwrap();
         let outcomes = restore(&s.store, &action.id).unwrap();
         assert!(matches!(outcomes[0], Outcome::NeverSaved { .. }));
         assert!(matches!(outcomes[1], Outcome::Restored(_)));
@@ -408,7 +442,7 @@ fn too_large_is_refused_with_a_reason_and_leaves_nothing() {
 
 #[test]
 fn a_nearly_full_disk_is_refused() {
-    let s = Sandbox::new();
+    let s = Sandbox::copying();
     s.write("f", "data");
     let limits = Limits {
         min_free_bytes: u64::MAX,
@@ -441,7 +475,7 @@ fn a_pipe_is_skipped_without_hanging() {
 
 #[test]
 fn one_unreadable_file_does_not_stop_the_rest() {
-    let s = Sandbox::new();
+    let s = Sandbox::copying();
     s.write("d/good", "good");
     let bad = s.write("d/bad", "bad");
     fs::set_permissions(&bad, Permissions::from_mode(0o000)).unwrap();
@@ -573,7 +607,7 @@ fn changes_we_cannot_restore_yet_are_refused() {
 
 #[test]
 fn a_file_changing_while_saved_is_kept_with_a_warning_or_intact() {
-    let s = Sandbox::new();
+    let s = Sandbox::copying();
     let file = s.path("log");
     fs::write(&file, vec![b'.'; 4 << 20]).unwrap();
     let stop = AtomicBool::new(false);
@@ -608,6 +642,7 @@ fn helper_save_until_killed() {
         args: &[],
         cwd: &work,
         targets: &targets,
+        by_link: false,
     };
     loop {
         let action = save(&store, &request, LIMITS).unwrap().unwrap();
@@ -671,6 +706,7 @@ fn a_really_full_disk_fails_cleanly() {
         args: &[],
         cwd: &s.work,
         targets: &targets,
+        by_link: false,
     };
     let mut saved = Vec::new();
     let refused = loop {
@@ -701,6 +737,15 @@ fn a_really_full_disk_fails_cleanly() {
         "{outcomes:?}"
     );
     assert!(!target.exists());
+
+    // But what was saved by link comes back even with no space left.
+    fs::remove_file(small.path("filler")).unwrap();
+    let linked = small.write("linked", "still possible");
+    let action = small.save(&["linked"]);
+    fs::write(small.path("filler"), vec![0; 64 << 20]).unwrap_err();
+    fs::remove_file(&linked).unwrap();
+    let outcomes = restore(&small.store, &action.id);
+    assert_eq!(read(&linked), "still possible", "{outcomes:?}");
     small.assert_no_leftovers();
 }
 
@@ -758,4 +803,172 @@ fn the_record_matches_the_shared_agreement() {
     assert_eq!(entry["saved_as"], "data/0");
     assert_eq!(s.store.load(&action.id).unwrap(), action);
     assert_eq!(action.state, State::Started);
+}
+
+// ---- Saving by hard link, as `rm` does
+
+#[test]
+fn a_linked_file_goes_into_the_store_and_back_without_copying() {
+    let s = Sandbox::new();
+    let file = s.write("f", "original");
+    let inode = fs::metadata(&file).unwrap().ino();
+    let action = s.save(&["f"]);
+    let saved = s.store.action_dir(&action.id).join("data/0");
+    assert_eq!(fs::metadata(&saved).unwrap().ino(), inode);
+    fs::remove_file(&file).unwrap();
+    finish(&s.store, &action.id, 0).unwrap();
+    restore(&s.store, &action.id).unwrap();
+    assert_eq!(read(&file), "original");
+    let meta = fs::metadata(&file).unwrap();
+    assert_eq!(meta.ino(), inode);
+    // The store let go of it, so deleting it again is just as quick.
+    assert_eq!(meta.nlink(), 1);
+    assert!(!saved.exists());
+}
+
+#[test]
+fn an_unreadable_file_can_be_saved_by_link_and_comes_back() {
+    let mut s = Sandbox::new();
+    let file = s.write("d/private", "x");
+    fs::set_permissions(&file, Permissions::from_mode(0o000)).unwrap();
+    if File::open(&file).is_ok() {
+        eprintln!("skipped: root can read everything");
+        return;
+    }
+    s.by_link = true;
+    let action = s.save(&["d"]);
+    assert!(action.entries[0].warnings.is_empty());
+    remove_tree(&s.path("d")).unwrap();
+    finish(&s.store, &action.id, 0).unwrap();
+    assert_eq!(
+        restore(&s.store, &action.id).unwrap(),
+        [Outcome::Restored(s.path("d"))]
+    );
+    assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o000);
+    fs::set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(read(&file), "x");
+}
+
+// ---- Commands that delete less than they were told to
+
+#[test]
+fn if_nothing_was_deleted_the_action_disappears() {
+    for s in [Sandbox::new(), Sandbox::copying()] {
+        s.write("f", "x");
+        s.write("d/g", "y");
+        symlink("f", s.path("l")).unwrap();
+        let before = describe(&s.work);
+        let action = s.save(&["f", "d", "l"]);
+        assert!(!finish(&s.store, &action.id, 1).unwrap());
+        assert!(s.store.ids().unwrap().is_empty());
+        assert!(!s.store.action_dir(&action.id).exists());
+        assert_eq!(describe(&s.work), before);
+        assert_eq!(fs::metadata(s.path("f")).unwrap().nlink(), 1);
+    }
+}
+
+#[test]
+fn a_partly_deleted_folder_gets_only_its_missing_pieces_back() {
+    for s in [Sandbox::new(), Sandbox::copying()] {
+        for name in ["d/keep", "d/gone", "d/sub/keep", "d/sub/gone", "d/whole/a"] {
+            s.write(name, name);
+        }
+        // A read-only folder, to check we can still tidy up our copy of it.
+        fs::set_permissions(s.path("d/sub"), Permissions::from_mode(0o755)).unwrap();
+        let before = describe(&s.path("d"));
+        let action = s.save(&["d"]);
+        fs::remove_file(s.path("d/gone")).unwrap();
+        fs::remove_file(s.path("d/sub/gone")).unwrap();
+        remove_tree(&s.path("d/whole")).unwrap();
+        fs::write(s.path("d/keep"), "edited since").unwrap();
+
+        assert!(finish(&s.store, &action.id, 1).unwrap());
+        let saved = s.store.action_dir(&action.id).join("data/0");
+        assert!(!saved.join("sub/keep").exists(), "not tidied up");
+        assert!(saved.join("sub/gone").exists());
+
+        let outcomes = restore(&s.store, &action.id).unwrap();
+        for name in ["d/gone", "d/sub/gone", "d/whole"] {
+            assert!(outcomes.contains(&Outcome::Restored(s.path(name))));
+        }
+        for name in ["d/gone", "d/sub/gone", "d/sub/keep", "d/whole/a"] {
+            assert_eq!(read(&s.path(name)), name);
+        }
+        assert_eq!(read(&s.path("d/keep")), "edited since");
+        let after = describe(&s.path("d"));
+        let extra = after.keys().filter(|k| !before.contains_key(*k)).count();
+        // By copy, the edited file looks replaced, so its old version is kept
+        // beside it. By link, our copy was edited along with it.
+        assert_eq!(extra, usize::from(!s.by_link));
+    }
+}
+
+#[test]
+fn a_file_replaced_at_once_is_not_mistaken_for_the_old_one() {
+    for s in [Sandbox::new(), Sandbox::copying()] {
+        let file = s.write("f", "old!");
+        let action = s.save(&["f"]);
+        fs::remove_file(&file).unwrap();
+        // Same size, and the system often reuses the same inode number.
+        fs::write(&file, "new!").unwrap();
+        assert!(finish(&s.store, &action.id, 0).unwrap());
+        restore(&s.store, &action.id).unwrap();
+        assert_eq!(read(&file), "new!");
+        assert_eq!(read(&s.path(format!("f.restored-{}", action.id))), "old!");
+    }
+}
+
+// ---- Ctrl+C, so `finish` never runs
+
+#[test]
+fn an_interrupted_delete_can_be_undone_without_touching_the_rest() {
+    for s in [Sandbox::new(), Sandbox::copying()] {
+        s.write("d/a", "a");
+        s.write("d/b", "b");
+        let before = describe(&s.path("d"));
+        let action = s.save(&["d"]);
+        fs::remove_file(s.path("d/a")).unwrap();
+        let outcomes = restore(&s.store, &action.id).unwrap();
+        assert_eq!(outcomes, [Outcome::Restored(s.path("d/a"))]);
+        let after = describe(&s.path("d"));
+        assert_eq!(
+            after.keys().collect::<Vec<_>>(),
+            before.keys().collect::<Vec<_>>()
+        );
+    }
+}
+
+/// `undo` runs in one terminal while a slow `rm -r` still runs in another.
+#[test]
+fn undoing_a_running_delete_does_not_lose_what_it_deletes_next() {
+    let s = Sandbox::new();
+    s.write("d/a", "a");
+    s.write("d/b", "b");
+    let action = s.save(&["d"]);
+    fs::remove_file(s.path("d/a")).unwrap();
+    restore(&s.store, &action.id).unwrap();
+    // The rm carries on, then reports that it is done.
+    fs::remove_file(s.path("d/b")).unwrap();
+    assert!(finish(&s.store, &action.id, 0).unwrap());
+    assert_eq!(s.store.load(&action.id).unwrap().state, State::Done);
+    let outcomes = restore(&s.store, &action.id).unwrap();
+    assert_eq!(outcomes, [Outcome::Restored(s.path("d/b"))]);
+    assert_eq!(read(&s.path("d/a")), "a");
+    assert_eq!(read(&s.path("d/b")), "b");
+}
+
+#[test]
+fn a_saved_path_may_not_pass_through_a_symlink() {
+    let s = Sandbox::new();
+    s.write("outside/secret", "x");
+    s.write("d/f", "x");
+    symlink(s.path("outside"), s.path("d/link")).unwrap();
+    let mut action = s.save(&["d"]);
+    remove_tree(&s.path("d")).unwrap();
+    finish(&s.store, &action.id, 0).unwrap();
+    action = s.store.load(&action.id).unwrap();
+    action.entries[0].saved_as = Some("data/0/link/secret".into());
+    s.store.write(&action).unwrap();
+    let outcomes = restore(&s.store, &action.id).unwrap();
+    assert!(matches!(&outcomes[0], Outcome::Failed { why, .. } if why.contains("outside")));
 }

@@ -3,7 +3,10 @@
 //! Each item is first copied to a temporary name in the folder where it
 //! belongs, then moved into place by an operation that fails if something is
 //! already there. So a restore that is interrupted never leaves half a file
-//! under the real name. The saved copy stays in the store either way.
+//! under the real name.
+//!
+//! The saved copy stays in the store until cleanup, unless the restored files
+//! *are* the saved ones, put back by hard link. Then the store lets go of them.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -16,6 +19,7 @@ use rustix::io::Errno;
 use crate::copy::{Copier, measure, remove_tree};
 use crate::error::{Error, Result};
 use crate::manifest::{Change, Entry, Manifest, State};
+use crate::settle::{is_safe, still_missing};
 use crate::store::Store;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,14 +43,27 @@ pub fn restore(store: &Store, id: &str) -> Result<Vec<Outcome>> {
     if manifest.state == State::Undone {
         return Err(Error::AlreadyUndone(id.to_owned()));
     }
+    // The command never reported back: interrupted, or still running in another
+    // terminal. Work out what is missing right now, but leave the record and
+    // the copies alone, because `finish` may still need them.
+    let unfinished = manifest.state == State::Started;
+    let recorded = manifest.entries.clone();
+    if unfinished {
+        manifest.entries = still_missing(&store.action_dir(id), &recorded);
+    }
+    let mut handed_over = Vec::new();
     let mut outcomes = Vec::new();
     for index in 0..manifest.entries.len() {
         if manifest.entries[index].restored_to.is_some() {
             continue;
         }
-        let outcome = restore_entry(store, &manifest, index);
+        let (outcome, linked) = restore_entry(store, &manifest, index);
         if let Outcome::Restored(to) | Outcome::Beside { placed: to, .. } = &outcome {
-            manifest.entries[index].restored_to = Some(to.clone());
+            let entry = &mut manifest.entries[index];
+            entry.restored_to = Some(to.clone());
+            if linked && !unfinished {
+                handed_over.extend(entry.saved_as.take());
+            }
         }
         outcomes.push(outcome);
     }
@@ -54,32 +71,40 @@ pub fn restore(store: &Store, id: &str) -> Result<Vec<Outcome>> {
     if !outcomes.iter().any(failed) {
         manifest.state = State::Undone;
     }
+    if unfinished {
+        manifest.entries = recorded;
+    }
     store.write(&manifest)?;
+    for saved_as in handed_over {
+        // A leftover only wastes a little space, so it is not worth an error.
+        let _ = remove_tree(&store.action_dir(id).join(saved_as));
+    }
     Ok(outcomes)
 }
 
-fn restore_entry(store: &Store, manifest: &Manifest, index: usize) -> Outcome {
+/// Also returns whether everything was put back by link.
+fn restore_entry(store: &Store, manifest: &Manifest, index: usize) -> (Outcome, bool) {
     let entry = &manifest.entries[index];
     let path = entry.path.clone();
     let Some(saved_as) = &entry.saved_as else {
         let why = entry.skipped_reason.clone();
         let why = why.unwrap_or_else(|| "no reason was recorded".to_owned());
-        return Outcome::NeverSaved { path, why };
+        return (Outcome::NeverSaved { path, why }, false);
     };
     if entry.change != Change::Deleted {
         let why = "only deleted files can be restored so far".to_owned();
-        return Outcome::Failed { path, why };
+        return (Outcome::Failed { path, why }, false);
     }
     match place(store, manifest, index, entry, saved_as) {
-        Ok(placed) if placed == path => Outcome::Restored(path),
-        Ok(placed) => Outcome::Beside {
-            original: path,
-            placed,
-        },
-        Err(error) => Outcome::Failed {
-            path,
-            why: error.to_string(),
-        },
+        Ok((placed, linked)) if placed == path => (Outcome::Restored(path), linked),
+        Ok((placed, linked)) => {
+            let original = path;
+            (Outcome::Beside { original, placed }, linked)
+        }
+        Err(error) => {
+            let why = error.to_string();
+            (Outcome::Failed { path, why }, false)
+        }
     }
 }
 
@@ -88,13 +113,11 @@ fn place(
     manifest: &Manifest,
     index: usize,
     entry: &Entry,
-    saved_as: &str,
-) -> io::Result<PathBuf> {
+    saved_as: &Path,
+) -> io::Result<(PathBuf, bool)> {
     let damaged = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why.to_owned());
 
-    // The manifest is only a file. Never let an edited one lead us elsewhere.
-    let number = saved_as.strip_prefix("data/").unwrap_or_default();
-    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+    if !is_safe(&store.action_dir(&manifest.id), saved_as) {
         return Err(damaged("its record points outside the store"));
     }
     let (Some(parent), Some(name), true) = (
@@ -121,13 +144,14 @@ fn place(
         manifest.id,
         std::process::id()
     ));
-    Copier::restoring().copy(&saved, &temp)?;
+    let mut copier = Copier::restoring();
+    copier.copy(&saved, &temp)?;
 
     let mut target = entry.path.clone();
     let mut attempt = 0;
     loop {
         match move_without_replacing(&temp, &target) {
-            Ok(()) => return Ok(target),
+            Ok(()) => return Ok((target, copier.all_linked)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 attempt += 1;
                 target = parent.join(beside(name, &manifest.id, attempt));

@@ -9,13 +9,14 @@
 //! last. If we are killed halfway through saving, what is left behind is
 //! ignored rather than mistaken for a complete copy.
 
-use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
+use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::clock;
+use crate::copy::remove_tree;
 use crate::error::{Context, Error, Result};
 use crate::manifest::{Manifest, VERSION};
 
@@ -116,9 +117,9 @@ impl Store {
             .open(&temp)
             .context(doing)?;
         file.write_all(&json).context(doing)?;
-        file.sync_all().context(doing)?;
-        fs::rename(&temp, dir.join(MANIFEST)).context(doing)?;
-        File::open(&dir).and_then(|d| d.sync_all()).context(doing)
+        // Not flushed to disk, because every `rm` would wait for that. After a
+        // power cut a record may be damaged, which `load` notices.
+        fs::rename(&temp, dir.join(MANIFEST)).context(doing)
     }
 
     pub fn load(&self, id: &str) -> Result<Manifest> {
@@ -146,6 +147,15 @@ impl Store {
             return Err(bad(format!("it claims to be action {}", manifest.id)));
         }
         Ok(manifest)
+    }
+
+    /// Removes an action and its copies. The manifest goes first, so being
+    /// killed halfway never leaves a record of copies that are gone.
+    pub fn remove(&self, id: &str) -> Result<()> {
+        let dir = self.action_dir(&self.load(id)?.id);
+        fs::remove_file(dir.join(MANIFEST))
+            .and_then(|()| remove_tree(&dir))
+            .context(|| format!("remove action {id}"))
     }
 
     /// IDs of complete actions, newest first. Half-saved ones are left out.
