@@ -1,13 +1,13 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/undo-hero-light.svg">
-  <img src="assets/undo-hero-dark.svg" alt="Undo: the word shatters when rm -rf is typed, then undo puts it back together" width="400">
+  <source media="(prefers-color-scheme: light)" srcset="assets/putback-hero-light.svg">
+  <img src="assets/putback-hero-dark.svg" alt="Putback: the word shatters when rm -rf is typed, then putback puts it back together" width="560">
 </picture>
 
-<h3>Deleted the wrong folder? Type <code>undo</code>.</h3>
+<h3>Deleted the wrong folder? Type <code>putback</code>.</h3>
 
-<p>Undo brings back files lost to a bad <code>rm</code>, <code>mv</code> or <code>cp</code>. No root access, and nothing running in the background.</p>
+<p>Putback brings back files lost to a bad <code>rm</code>, <code>mv</code> or <code>cp</code>. No root access, and nothing running in the background.</p>
 
 <p>
 <img height="26" alt="Built with Rust 1.89 or newer" src="https://img.shields.io/badge/Rust-1.89%2B-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=rust&logoColor=white">
@@ -31,25 +31,25 @@
 </div>
 
 > [!IMPORTANT]
-> **Undo is in early development, and there is nothing to install yet.** We are building it in Rust for Linux and macOS, starting with zsh. Follow the [roadmap](#roadmap), and keep using backups.
+> **Putback is in early development, and there is nothing to install yet.** We are building it in Rust for Linux and macOS, starting with zsh. Follow the [roadmap](#roadmap), and keep using backups.
 
 ## Why
 
 The terminal doesn't ask twice. Delete the wrong folder, or move a file over one you needed, and it's gone. Git only helps if you had committed it.
 
-Undo is designed to save a copy just before the damage happens. You keep typing the commands you already know, and when one goes wrong, you type `undo`.
+Putback is designed to save a copy just before the damage happens. You keep typing the commands you already know, and when one goes wrong, you type `putback`.
 
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/undo-demo-light.svg">
-  <img src="assets/undo-demo-dark.svg" width="100%" alt="Six photos are in a folder. When rm -rf photos is typed, Undo saves them to its private store first, and then they are deleted. Typing undo brings them all back.">
+  <source media="(prefers-color-scheme: light)" srcset="assets/putback-demo-light.svg">
+  <img src="assets/putback-demo-dark.svg" width="100%" alt="Six photos are in a folder. When rm -rf photos is typed, Putback saves them to its private store first, and then they are deleted. Typing putback brings them all back.">
 </picture>
 
 1. **A small zsh hook** catches `rm`, `mv` and `cp`. It runs after zsh expands `*.txt` and `$VAR`, so it sees the real file names.
 2. **The affected files are saved** to a private folder that only you can read. Where the disk supports instant clones, saving takes almost no time or space.
 3. **Your command runs normally.** If saving fails, you get a warning and the command still runs.
-4. **`undo` puts the files back.** Old copies are removed by age and total size.
+4. **`putback` puts the files back.** Old copies are removed by age and total size.
 
 For the details, see [how the engine works](docs/architecture.md).
 
@@ -57,31 +57,31 @@ For the details, see [how the engine works](docs/architecture.md).
 
 | Command | What it will do |
 | :-- | :-- |
-| `undo` | Reverse the last action |
-| `undo list` | Show recent actions |
-| `undo show <id>` | Show what an action changed |
-| `undo gc` | Remove old saved copies |
-| `undo purge` | Remove every saved copy |
+| `putback` | Reverse the last action |
+| `putback list` | Show recent actions |
+| `putback show <id>` | Show what an action changed |
+| `putback gc` | Remove old saved copies |
+| `putback purge` | Remove every saved copy |
 
 ## Safety rules
 
 A tool that prevents data loss must never cause it. Every change to this project is held to these rules:
 
 - **Newer work is never overwritten.** If a file has changed since, the old version is restored beside it.
-- **Your command is never blocked or altered,** even if Undo fails.
+- **Your command is never blocked or altered,** even if Putback fails.
 - **Saved copies stay private,** readable only by your user account.
 - **No telemetry and no network calls.**
 - **No silent gaps.** If a file is too large to save, you are told before the command runs.
 
 ## Limits
 
-Undo is a safety net, not a backup. By design, it won't catch:
+Putback is a safety net, not a backup. By design, it won't catch:
 
 - Files removed by scripts, `xargs`, `sudo rm` or `command rm`
 - Changes made by graphical apps or scheduled jobs
 - Disk failure, or anything older than the cleanup limits
 
-Undo never deletes anything, so a copy that `cp` made under a new name stays.
+Putback never deletes anything, so a copy that `cp` made under a new name stays.
 
 Deleted files will keep using disk space until their saved copies are cleaned up. The first version supports zsh only.
 

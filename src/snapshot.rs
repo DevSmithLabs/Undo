@@ -84,7 +84,8 @@ pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<M
             entry.before = meta.as_ref().map(Stamp::of);
             // `cp` writes into the file itself, so every name of it changes.
             if request.command == "cp" && meta.is_some_and(|m| m.is_file() && m.nlink() > 1) {
-                let why = "it has other names (hard links), and undo will only bring back this one";
+                let why =
+                    "it has other names (hard links), and putback will only bring back this one";
                 entry
                     .warnings
                     .push(format!("{}: {why}", entry.path.display()));

@@ -1,12 +1,12 @@
 #!/usr/bin/env zsh
 # End-to-end tests: the real hook, the real engine and the real rm.
-# Each test deletes files through the hook, runs `undo`, and checks that every
+# Each test deletes files through the hook, runs `putback`, and checks that every
 # file came back exactly: names, types, permissions, times and contents.
 #
 # Build the engine first, then run from anywhere:
 #   cargo build
-#   zsh tests/shell/e2e.zsh                 # uses target/debug/undo
-#   zsh tests/shell/e2e.zsh path/to/undo    # or name another build
+#   zsh tests/shell/e2e.zsh                 # uses target/debug/putback
+#   zsh tests/shell/e2e.zsh path/to/putback    # or name another build
 #
 # Saved copies go to a temporary HOME, never to yours.
 # Works on Linux and macOS. Exit code is 0 only if every test passes.
@@ -16,8 +16,8 @@ setopt extended_glob
 zmodload -F zsh/stat b:zstat
 
 ROOT=${0:A:h:h:h}
-HOOK=$ROOT/shell/undo.zsh
-ENGINE=${1:-$ROOT/target/debug/undo}
+HOOK=$ROOT/shell/putback.zsh
+ENGINE=${1:-$ROOT/target/debug/putback}
 ENGINE=${ENGINE:A}
 if [[ ! -x $ENGINE ]]; then
   print -u2 "engine not found at $ENGINE. Run 'cargo build' first."
@@ -40,12 +40,12 @@ begin() {
 }
 
 # sh <zsh code>: a fresh zsh with only the hook loaded, inside $T/work.
-# `undo` runs the engine under test.
+# `putback` runs the engine under test.
 sh() {
   (
     cd $T/work &&
-      HOME=$T/home XDG_DATA_HOME= UNDO_BIN=$ENGINE \
-        zsh -f -c "source ${(q)HOOK}; undo() { command ${(q)ENGINE} \"\$@\" }; $1"
+      HOME=$T/home XDG_DATA_HOME= PUTBACK_BIN=$ENGINE \
+        zsh -f -c "source ${(q)HOOK}; putback() { command ${(q)ENGINE} \"\$@\" }; $1"
   ) >$T/out 2>$T/err
   code=$?
 }
@@ -94,7 +94,7 @@ print -r -- "first draft" >$T/work/notes.txt
 before=$(describe $T/work)
 sh 'rm notes.txt'
 expect "notes.txt should be gone after rm" '[[ ! -e $T/work/notes.txt ]]'
-sh 'undo'
+sh 'putback'
 expect "undo should succeed" '(( code == 0 ))'
 expect "notes.txt should be back exactly as it was" '[[ $(describe $T/work) == $before ]]'
 finish_test
@@ -112,7 +112,7 @@ chmod 750 $T/work/project/src
 before=$(describe $T/work)
 sh 'rm -rf project'
 expect "project/ should be gone after rm" '[[ ! -e $T/work/project ]]'
-sh 'undo'
+sh 'putback'
 expect "every file, folder and symlink should be back exactly" '[[ $(describe $T/work) == $before ]]'
 finish_test
 
@@ -122,7 +122,7 @@ touch -- $T/work/keep.md
 before=$(describe $T/work)
 sh 'rm -- *.txt'
 expect "only keep.md should be left" '[[ $(print -r -- $T/work/*(DN:t)) == keep.md ]]'
-sh 'undo'
+sh 'putback'
 expect "all the .txt files should be back" '[[ $(describe $T/work) == $before ]]'
 finish_test
 
@@ -131,20 +131,20 @@ print -r -- "keep me" >$T/work/keep.txt
 print n >$T/answer
 (
   cd $T/work &&
-    HOME=$T/home XDG_DATA_HOME= UNDO_BIN=$ENGINE \
+    HOME=$T/home XDG_DATA_HOME= PUTBACK_BIN=$ENGINE \
       zsh -f -c "source ${(q)HOOK}; rm -i keep.txt" <$T/answer
 ) >$T/out 2>$T/err
 expect "keep.txt should still exist" '[[ -e $T/work/keep.txt ]]'
-sh 'undo'
+sh 'putback'
 expect "undo should say there is nothing to undo" 'grep -q "Nothing to undo" $T/out'
-expect "no saved action should be kept" '[[ -z $(print -r -- $T/home/.local/share/undo/actions/*(/N)) ]]'
+expect "no saved action should be kept" '[[ -z $(print -r -- $T/home/.local/share/putback/actions/*(/N)) ]]'
 finish_test
 
 begin "a newer file in the way is kept, and the old one is put beside it"
 print -r -- "old" >$T/work/report.txt
 sh 'rm report.txt'
 print -r -- "new" >$T/work/report.txt
-sh 'undo'
+sh 'putback'
 expect "the newer report.txt should be untouched" '[[ $(<$T/work/report.txt) == new ]]'
 expect "the old one should be beside it" '[[ $(cat $T/work/report.txt.restored-*(N)) == old ]]'
 finish_test
@@ -154,11 +154,11 @@ print -r -- "one" >$T/work/a
 print -r -- "two" >$T/work/b
 sh 'rm a'
 sh 'rm b'
-sh 'undo'
+sh 'putback'
 expect "first undo should bring back b" '[[ -e $T/work/b && ! -e $T/work/a ]]'
-sh 'undo'
+sh 'putback'
 expect "second undo should bring back a" '[[ $(<$T/work/a) == one ]]'
-sh 'undo'
+sh 'putback'
 expect "third undo should find nothing" 'grep -q "Nothing to undo" $T/out'
 finish_test
 
@@ -170,7 +170,7 @@ print -r -- "deep" >$T/real/sub/q.txt
 ln -s $T/real $T/work/lnk
 before=$(describe $T/real)
 sh 'rm -rf lnk/'
-sh 'undo'
+sh 'putback'
 expect "everything inside real/ should be back exactly" '[[ $(describe $T/real) == $before ]]'
 finish_test
 
@@ -182,7 +182,7 @@ print -r -- "draft 1, the one that matters" >$T/work/old.txt
 before=$(describe $T/work)
 sh 'mv new.txt old.txt'
 expect "old.txt should now hold draft 2" '[[ $(<$T/work/old.txt) == "draft 2" ]]'
-sh 'undo'
+sh 'putback'
 expect "undo should succeed" '(( code == 0 ))'
 expect "both files should be back exactly as they were" '[[ $(describe $T/work) == $before ]]'
 finish_test
@@ -191,7 +191,7 @@ begin "mv a file to a new name, then undo moves it back"
 print -r -- "hello" >$T/work/a.txt
 before=$(describe $T/work)
 sh 'mv a.txt b.txt'
-sh 'undo'
+sh 'putback'
 expect "a.txt should be back and b.txt gone" '[[ $(describe $T/work) == $before ]]'
 finish_test
 
@@ -203,7 +203,7 @@ print -r -- "old a" >$T/work/archive/a.txt
 before=$(describe $T/work)
 sh 'mv *.txt archive/'
 expect "archive/a.txt should now be the new one" '[[ $(<$T/work/archive/a.txt) == "new a" ]]'
-sh 'undo'
+sh 'putback'
 expect "everything should be back where it was" '[[ $(describe $T/work) == $before ]]'
 finish_test
 
@@ -213,7 +213,7 @@ print -r -- "body {}" >$T/work/site/css/main.css
 print -r -- "<h1>hi</h1>" >$T/work/site/index.html
 before=$(describe $T/work)
 sh 'mv site site-old'
-sh 'undo'
+sh 'putback'
 expect "site/ should be back exactly" '[[ $(describe $T/work) == $before ]]'
 finish_test
 
@@ -225,7 +225,7 @@ print -r -- "my real work" >$T/work/work.txt
 before=$(describe $T/work)
 sh 'cp template.txt work.txt'
 expect "work.txt should now hold the template" '[[ $(<$T/work/work.txt) == template ]]'
-sh 'undo'
+sh 'putback'
 expect "undo should succeed" '(( code == 0 ))'
 expect "work.txt should hold my real work again" '[[ $(<$T/work/work.txt) == "my real work" ]]'
 expect "the template should be untouched" '[[ $(<$T/work/template.txt) == template ]]'
@@ -240,7 +240,7 @@ print -r -- "logo" >$T/work/live/img/logo.svg
 before=$(describe $T/work)
 sh 'cp -R backup/* live/'
 expect "live/config should now be the old one" '[[ $(<$T/work/live/config) == "v1 config" ]]'
-sh 'undo'
+sh 'putback'
 expect "live/config should be the tuned one again" '[[ $(<$T/work/live/config) == "v2 config, tuned" ]]'
 expect "nothing else should have changed" '[[ $(describe $T/work) == $before ]]'
 finish_test
@@ -248,7 +248,7 @@ finish_test
 begin "cp to a new name loses nothing, so there is nothing to undo"
 print -r -- "data" >$T/work/a
 sh 'cp a b'
-sh 'undo'
+sh 'putback'
 expect "undo should say there is nothing to undo" 'grep -q "Nothing to undo" $T/out'
 expect "the copy should be kept (undo never deletes)" '[[ $(<$T/work/b) == data ]]'
 finish_test
@@ -259,11 +259,11 @@ print -r -- "theirs" >$T/work/b
 print n >$T/answer
 (
   cd $T/work &&
-    HOME=$T/home XDG_DATA_HOME= UNDO_BIN=$ENGINE \
+    HOME=$T/home XDG_DATA_HOME= PUTBACK_BIN=$ENGINE \
       zsh -f -c "source ${(q)HOOK}; mv -i a b" <$T/answer
 ) >$T/out 2>$T/err
 expect "b should be untouched" '[[ $(<$T/work/b) == theirs ]]'
-sh 'undo'
+sh 'putback'
 expect "undo should say there is nothing to undo" 'grep -q "Nothing to undo" $T/out'
 finish_test
 
@@ -278,11 +278,11 @@ before=$(describe $T/work)
 sh 'rm keep.txt'
 sh 'mv notes.txt plan.txt'
 sh 'cp planB.txt plan.txt'
-sh 'undo'
+sh 'putback'
 expect "first undo should bring back the plan that cp replaced (notes)" '[[ $(<$T/work/plan.txt) == notes ]]'
-sh 'undo'
+sh 'putback'
 expect "second undo should bring back plan A and notes.txt" '[[ $(<$T/work/plan.txt) == "plan A" && -e $T/work/notes.txt ]]'
-sh 'undo'
+sh 'putback'
 expect "after the third undo everything should be exactly as before" '[[ $(describe $T/work) == $before ]]'
 finish_test
 

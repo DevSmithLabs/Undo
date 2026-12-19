@@ -28,7 +28,7 @@ pub fn finish(store: &Store, id: &str, exit_code: i32) -> Result<bool> {
     let missing = still_missing(&dir, &manifest.entries);
     manifest.exit_code = Some(exit_code);
     if missing.is_empty() {
-        // `Undone` here means the user ran `undo` in another terminal while
+        // `Undone` here means the user ran `putback` in another terminal while
         // this command was still going. Keep that record.
         if manifest.state == State::Undone {
             store.write(&manifest)?;

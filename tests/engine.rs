@@ -13,14 +13,14 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use undo::cleanup::{self, Policy};
-use undo::copy::{Limits, remove_tree};
-use undo::error::Error;
-use undo::manifest::{Change, Manifest, Stamp, State};
-use undo::restore::{Outcome, restore};
-use undo::settle::finish;
-use undo::snapshot::{Request, save};
-use undo::store::Store;
+use putback::cleanup::{self, Policy};
+use putback::copy::{Limits, remove_tree};
+use putback::error::Error;
+use putback::manifest::{Change, Manifest, Stamp, State};
+use putback::restore::{Outcome, restore};
+use putback::settle::finish;
+use putback::snapshot::{Request, save};
+use putback::store::Store;
 
 const LIMITS: Limits = Limits {
     max_copy_bytes: 64 << 20,
@@ -51,7 +51,7 @@ impl Sandbox {
     fn at(base: &Path) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = base.join(format!("undo-test-{}-{n}", std::process::id()));
+        let root = base.join(format!("putback-test-{}-{n}", std::process::id()));
         let work = root.join("work");
         fs::create_dir_all(&work).unwrap();
         let store = Store::open(&root.join("store")).unwrap();
@@ -247,7 +247,7 @@ fn hard_links_inside_a_folder_stay_linked() {
     assert_eq!(inode("d/one"), inode("d/two"));
 }
 
-/// `undo` by edaywalid fails this one: it restores "changed".
+/// `putback` by edaywalid fails this one: it restores "changed".
 #[test]
 fn editing_another_hard_link_does_not_change_the_saved_copy() {
     let s = Sandbox::new();
@@ -660,7 +660,7 @@ fn a_file_changing_while_saved_is_kept_with_a_warning_or_intact() {
 #[test]
 #[ignore = "helper for being_killed_never_leaves_a_false_record"]
 fn helper_save_until_killed() {
-    let Some(root) = std::env::var_os("UNDO_TEST_ROOT").map(PathBuf::from) else {
+    let Some(root) = std::env::var_os("PUTBACK_TEST_ROOT").map(PathBuf::from) else {
         return;
     };
     let store = Store::open(&root.join("store")).unwrap();
@@ -692,7 +692,7 @@ fn being_killed_never_leaves_a_false_record() {
     for round in 0..20 {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "helper_save_until_killed"])
-            .env("UNDO_TEST_ROOT", &s.root)
+            .env("PUTBACK_TEST_ROOT", &s.root)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -722,11 +722,11 @@ fn being_killed_never_leaves_a_false_record() {
 }
 
 /// Needs a tiny disk, so it only runs when pointed at one:
-/// `UNDO_TEST_SMALL_DISK=/mnt/tiny cargo test -- --ignored really_full`
+/// `PUTBACK_TEST_SMALL_DISK=/mnt/tiny cargo test -- --ignored really_full`
 #[test]
-#[ignore = "needs UNDO_TEST_SMALL_DISK"]
+#[ignore = "needs PUTBACK_TEST_SMALL_DISK"]
 fn a_really_full_disk_fails_cleanly() {
-    let disk = std::env::var_os("UNDO_TEST_SMALL_DISK").expect("UNDO_TEST_SMALL_DISK");
+    let disk = std::env::var_os("PUTBACK_TEST_SMALL_DISK").expect("PUTBACK_TEST_SMALL_DISK");
     let small = Sandbox::at(Path::new(&disk));
     let s = Sandbox::new();
     let file = s.path("f");
@@ -971,7 +971,7 @@ fn an_interrupted_delete_can_be_undone_without_touching_the_rest() {
     }
 }
 
-/// `undo` runs in one terminal while a slow `rm -r` still runs in another.
+/// `putback` runs in one terminal while a slow `rm -r` still runs in another.
 #[test]
 fn undoing_a_running_delete_does_not_lose_what_it_deletes_next() {
     let s = Sandbox::new();
@@ -1090,7 +1090,7 @@ fn leftovers_go_but_files_that_are_not_ours_stay() {
     let s = Sandbox::new();
     let dir = s.store.actions_dir().to_owned();
     let half = dir.join("20200101-000000-000000");
-    let recent_half = dir.join(undo::clock::action_id(SystemTime::now()));
+    let recent_half = dir.join(putback::clock::action_id(SystemTime::now()));
     for half in [&half, &recent_half] {
         fs::create_dir_all(half.join("data/0")).unwrap();
         // Saved copies can be read-only.

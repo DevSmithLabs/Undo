@@ -166,6 +166,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "putback"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "rustix",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -245,16 +255,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "undo"
-version = "0.0.0"
-dependencies = [
- "clap",
- "rustix",
- "serde",
- "serde_json",
 ]
 
 [[package]]

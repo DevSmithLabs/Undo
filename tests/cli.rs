@@ -24,7 +24,7 @@ fn a_deleted_folder_comes_back() {
         "mkdir thesis && echo one > thesis/1.md && echo two > thesis/2.md
          rm -rf thesis
          [ -e thesis ] && echo 'rm did nothing'
-         undo && cat thesis/1.md thesis/2.md",
+         putback && cat thesis/1.md thesis/2.md",
     );
     assert!(out.status.success(), "{}", stderr(&out));
     let text = stdout(&out);
@@ -41,10 +41,10 @@ fn wildcards_variables_and_cd_all_work() {
     let home = Home::new();
     let out = home.shell(
         "echo A > a.txt; echo B > b.txt; mkdir sub; echo C > sub/c; echo D > '-d'
-         rm *.txt; undo
-         F=a.txt; rm $F; undo
-         cd sub && rm c; cd ..; undo
-         rm -- -d; undo
+         rm *.txt; putback
+         F=a.txt; rm $F; putback
+         cd sub && rm c; cd ..; putback
+         rm -- -d; putback
          cat a.txt b.txt sub/c ./-d",
     );
     assert!(stdout(&out).ends_with("A\nB\nC\nD\n"), "{}", stdout(&out));
@@ -53,7 +53,7 @@ fn wildcards_variables_and_cd_all_work() {
 #[test]
 fn undoing_again_goes_one_step_further_back() {
     let home = Home::new();
-    let out = home.shell("echo A > a; echo B > b; rm a; rm b; undo; undo; cat a b; undo");
+    let out = home.shell("echo A > a; echo B > b; rm a; rm b; putback; putback; cat a b; putback");
     let text = stdout(&out);
     assert!(text.contains("A\nB\n"), "{text}");
     assert!(text.ends_with("Nothing to undo.\n"), "{text}");
@@ -62,7 +62,7 @@ fn undoing_again_goes_one_step_further_back() {
 #[test]
 fn newer_work_is_kept() {
     let home = Home::new();
-    let out = home.shell("echo old > f; rm f; echo newer > f; undo; cat f; cat f.restored-*");
+    let out = home.shell("echo old > f; rm f; echo newer > f; putback; cat f; cat f.restored-*");
     assert!(stdout(&out).contains("kept your newer"));
     assert!(stdout(&out).ends_with("newer\nold\n"));
 }
@@ -70,7 +70,7 @@ fn newer_work_is_kept() {
 #[test]
 fn answering_no_leaves_nothing_to_undo() {
     let home = Home::new();
-    let out = home.shell("echo A > a; echo n | rm -i a; cat a; undo");
+    let out = home.shell("echo A > a; echo n | rm -i a; cat a; putback");
     assert_eq!(stdout(&out), "A\nNothing to undo.\n");
     assert_eq!(home.actions(), 0);
 }
@@ -111,7 +111,8 @@ fn rm_still_works_when_we_cannot_save() {
 #[test]
 fn deleting_the_folder_you_are_in_can_be_undone() {
     let home = Home::new();
-    let out = home.shell("mkdir d; echo A > d/a; cd d; rm -rf ../d; undo; cat ../d/a ../work/d/a");
+    let out =
+        home.shell("mkdir d; echo A > d/a; cd d; rm -rf ../d; putback; cat ../d/a ../work/d/a");
     assert!(stderr(&out).contains("cd \"$PWD\""), "{}", stderr(&out));
     assert_eq!(read(&home.work().join("d/a")), "A\n");
 }
@@ -119,7 +120,7 @@ fn deleting_the_folder_you_are_in_can_be_undone() {
 #[test]
 fn names_cannot_send_codes_to_the_terminal() {
     let home = Home::new();
-    let out = home.shell("f=$(printf 'x\\033[31mred'); echo A > \"$f\"; rm \"$f\"; undo");
+    let out = home.shell("f=$(printf 'x\\033[31mred'); echo A > \"$f\"; rm \"$f\"; putback");
     assert!(stdout(&out).contains("\\u{1b}[31mred"), "{}", stdout(&out));
     assert!(!out.stdout.contains(&0x1b));
 }
@@ -128,11 +129,11 @@ fn names_cannot_send_codes_to_the_terminal() {
 fn a_damaged_record_does_not_block_older_ones() {
     let home = Home::new();
     home.shell("echo A > a; rm a");
-    let actions = home.0.join("data/undo/actions");
+    let actions = home.0.join("data/putback/actions");
     let bad = actions.join("29991231-000000-000000");
     fs::create_dir(&bad).unwrap();
     fs::write(bad.join("manifest.json"), "{").unwrap();
-    let out = home.shell("undo; cat a");
+    let out = home.shell("putback; cat a");
     assert!(stderr(&out).contains("damaged"));
     assert!(stdout(&out).ends_with("A\n"));
 }
@@ -207,13 +208,15 @@ fn a_link_to_a_folder_typed_with_a_slash() {
     let setup = "mkdir real; echo precious > real/p.txt; ln -s real link";
     for typed in ["link/", "link//", "./link/"] {
         home.shell(setup);
-        let out = home.shell(&format!("rm -rf {typed}; undo; cat real/p.txt link/p.txt"));
+        let out = home.shell(&format!(
+            "rm -rf {typed}; putback; cat real/p.txt link/p.txt"
+        ));
         let text = stdout(&out);
         assert!(text.ends_with("precious\nprecious\n"), "{typed}: {out:?}");
         home.shell("command rm -rf real link");
     }
     // Without the slash, only the link goes.
-    home.shell(&format!("{setup}; rm -rf link; undo"));
+    home.shell(&format!("{setup}; rm -rf link; putback"));
     assert!(home.work().join("link").is_symlink());
     assert_eq!(
         fs::read_to_string(home.work().join("link/p.txt")).unwrap(),
@@ -227,7 +230,7 @@ fn a_link_to_a_folder_typed_with_a_slash() {
 fn gc_keeps_recent_actions_and_says_so() {
     let home = Home::new();
     home.shell("echo A > a; rm a");
-    let out = home.shell("undo gc; undo; cat a");
+    let out = home.shell("putback gc; putback; cat a");
     let text = stdout(&out);
     let expected = "Removed 0 saved actions (0 bytes). Kept 1 saved action (2 bytes).\n";
     assert!(text.starts_with(expected), "{text}");
@@ -238,15 +241,15 @@ fn gc_keeps_recent_actions_and_says_so() {
 fn purge_never_removes_anything_without_a_yes() {
     let home = Home::new();
     home.shell("echo A > a; rm a");
-    let out = home.shell("undo purge </dev/null");
+    let out = home.shell("putback purge </dev/null");
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("--yes"));
     // `yes` piped in is not a person confirming.
-    assert_eq!(home.shell("yes | undo purge").status.code(), Some(1));
-    assert!(stdout(&home.shell("undo; cat a")).ends_with("A\n"));
+    assert_eq!(home.shell("yes | putback purge").status.code(), Some(1));
+    assert!(stdout(&home.shell("putback; cat a")).ends_with("A\n"));
 
     home.shell("rm a");
-    let out = home.shell("undo purge --yes; undo purge --yes; undo");
+    let out = home.shell("putback purge --yes; putback purge --yes; putback");
     let text = stdout(&out);
     assert!(text.starts_with("Removed 2 saved actions"), "{text}");
     assert!(
@@ -278,7 +281,7 @@ fn purge_asks_on_a_terminal() {
         let text = stdout(&child.wait_with_output().unwrap());
         drop(stdin);
         assert!(text.contains("[y/N]"), "{text}");
-        let out = stdout(&home.shell("undo"));
+        let out = stdout(&home.shell("putback"));
         assert_eq!(out.starts_with("Undid"), left, "{answer:?}: {text} {out}");
     }
 }
@@ -288,8 +291,8 @@ fn purging_while_rm_waits_is_reported_honestly() {
     let home = Home::new();
     let out = home.shell(
         "echo A > a
-         id=$(\"$UNDO_BIN\" snap rm -- a); undo purge --yes
-         command rm a; \"$UNDO_BIN\" finish \"$id\" 0; echo code $?",
+         id=$(\"$PUTBACK_BIN\" snap rm -- a); putback purge --yes
+         command rm a; \"$PUTBACK_BIN\" finish \"$id\" 0; echo code $?",
     );
     assert!(stdout(&out).ends_with("code 0\n"));
     assert!(stderr(&out).contains("can't be undone"), "{}", stderr(&out));

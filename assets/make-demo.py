@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Draws the animated demo in the README: undo-demo-dark.svg and -light.svg.
+"""Draws the animated demo in the README: putback-demo-dark.svg and -light.svg.
 
-Run it again after changing anything here, such as the tool's name:
+Run it again after changing anything here, such as the text:
     python3 assets/make-demo.py
 The terminal text is what the real commands print.
 """
@@ -20,7 +20,7 @@ THEMES = {
 }
 
 # When things happen, in seconds.
-TYPE_RM, SAVE, GONE, TYPE_CD, TYPE_UNDO, BACK, TYPE_LS, END = 0.8, 2.4, 4.3, 6.0, 8.3, 9.6, 11.6, 14.6
+TYPE_RM, SAVE, GONE, TYPE_CD, TYPE_PUTBACK, BACK, TYPE_LS, END = 0.8, 2.4, 4.3, 6.0, 8.2, 9.6, 11.6, 14.6
 
 PHOTOS = ["cat", "hills", "home", "moon", "sea", "tree"]
 
@@ -187,7 +187,7 @@ def draw(name, c):
     term.command("cd photos", TYPE_CD)
     term.output("cd: no such file or directory: photos", TYPE_CD + 0.95, c["dim"])
     term.prompt(TYPE_CD + 0.95)
-    term.command("undo", TYPE_UNDO, BLUE)
+    term.command("putback", TYPE_PUTBACK, BLUE)
     term.output("Undid: rm -rf photos", BACK, c["text"])
     term.output("  restored /home/you/photos", BACK, c["text"])
     term.prompt(BACK)
@@ -198,9 +198,9 @@ def draw(name, c):
 
     # The three steps along the top, each lit while it happens.
     steps = [
-        ("1", "Undo saves the files first", SAVE - 0.3, GONE - 0.2),
-        ("2", "Your command runs", GONE - 0.2, TYPE_UNDO),
-        ("3", "Type undo to get them back", TYPE_UNDO, END),
+        ("1", "Putback saves the files first", SAVE - 0.3, GONE - 0.2),
+        ("2", "Your command runs", GONE - 0.2, TYPE_PUTBACK),
+        ("3", "Type putback to get them back", TYPE_PUTBACK, END),
     ]
     head = []
     for i, (number, label, start, end) in enumerate(steps):
@@ -237,7 +237,7 @@ def draw(name, c):
         f'<text class="ui gone off" x="474" y="76" font-weight="600" fill="{RED}">photos is gone</text>',
         homes,
         panel(458, 296, 416, 88, 'class="pulse"'),
-        f'<text class="ui" x="474" y="319" fill="{c["dim"]}">Undo’s private store</text>',
+        f'<text class="ui" x="474" y="319" fill="{c["dim"]}">Putback’s private store</text>',
         slots,
         shards(),
         travellers(c),
@@ -252,11 +252,11 @@ def draw(name, c):
     )
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 390" role="img" aria-labelledby="t d">'
-        "<title id=\"t\">How Undo works</title><desc id=\"d\">Six photos are in a folder. When rm -rf photos is typed, "
-        "Undo first saves them to its private store. The photos are then deleted. When undo is typed, they come back.</desc>"
+        "<title id=\"t\">How Putback works</title><desc id=\"d\">Six photos are in a folder. When rm -rf photos is typed, "
+        "Putback first saves them to its private store. The photos are then deleted. When putback is typed, they come back.</desc>"
         f"<style>{css}</style>{''.join(body)}</svg>\n"
     )
-    (HERE / f"undo-demo-{name}.svg").write_text(svg)
+    (HERE / f"putback-demo-{name}.svg").write_text(svg)
 
 
 for theme, colours in THEMES.items():

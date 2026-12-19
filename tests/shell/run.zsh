@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# Tests for the zsh hooks in shell/undo.zsh.
+# Tests for the zsh hooks in shell/putback.zsh.
 #
 # Run from anywhere:   zsh tests/shell/run.zsh
 #
@@ -10,7 +10,7 @@
 emulate -L zsh
 
 ROOT=${0:A:h:h:h}
-HOOK=$ROOT/shell/undo.zsh
+HOOK=$ROOT/shell/putback.zsh
 FAKE=$ROOT/tests/shell/fake-engine
 [[ -x $FAKE ]] || chmod +x $FAKE
 
@@ -41,7 +41,7 @@ run() {
   } >$T/script.zsh
   (
     cd $T/work &&
-      FAKE_MODE=$MODE FAKE_LOG=$T/log UNDO_BIN=$ENGINE \
+      FAKE_MODE=$MODE FAKE_LOG=$T/log PUTBACK_BIN=$ENGINE \
         zsh -f $T/script.zsh >$T/out 2>$T/err <$STDIN
   )
   exit_code=$?
@@ -58,7 +58,7 @@ expect_not_logged() { ! grep -qF -- "$1" $T/log || fail "engine log should not c
 expect_stderr()  { grep -qF -- "$1" $T/err || fail "stderr should contain: $1" }
 expect_quiet()   { [[ ! -s $T/err ]] || fail "stderr should be empty, got: $(<$T/err)" }
 expect_warnings() {
-  local n=$(grep -c '^undo:' $T/err)
+  local n=$(grep -c '^putback:' $T/err)
   (( n == $1 )) || fail "wanted $1 warning(s) from the hook, got $n"
 }
 
@@ -169,7 +169,7 @@ finish_test
 
 begin "engine missing: rm still works, with one warning per shell"
 touch $T/work/{a.txt,b.txt}
-ENGINE=/nonexistent/undo
+ENGINE=/nonexistent/putback
 run 'rm a.txt; rm b.txt'
 expect_exit 0
 expect_gone a.txt
@@ -312,7 +312,7 @@ finish_test
 
 begin "engine missing: rm, mv and cp all still work, with one warning in total"
 touch $T/work/{a,b,c}
-ENGINE=/nonexistent/undo
+ENGINE=/nonexistent/putback
 run 'mv a a2; cp b b2; rm c'
 expect_exit 0
 expect_exists a2
@@ -349,7 +349,7 @@ touch $T/work/a.txt
   cd $T/work
   # Give the test shell its own process group, as a terminal does, and undo the
   # "ignore Ctrl+C" that background jobs get. perl does both on Linux and macOS.
-  FAKE_LOG=$T/log UNDO_BIN=$FAKE perl -e '$SIG{INT}="DEFAULT"; setpgrp(0,0); exec @ARGV' \
+  FAKE_LOG=$T/log PUTBACK_BIN=$FAKE perl -e '$SIG{INT}="DEFAULT"; setpgrp(0,0); exec @ARGV' \
     zsh -f $T/script.zsh >$T/out 2>$T/err &
   integer pid=$!
   for _ in {1..50}; do grep -q '^snap' $T/log 2>/dev/null && break; sleep 0.1; done
