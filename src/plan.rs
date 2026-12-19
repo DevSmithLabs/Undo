@@ -8,7 +8,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 const MACOS: bool = cfg!(target_os = "macos");
 
@@ -271,6 +271,19 @@ impl Typed {
         for (source, typed) in sources.into_iter().zip(&self.files) {
             if self.long("parents") {
                 let inside = typed.strip_prefix("/").unwrap_or(typed);
+                // `x/../b` only leads somewhere once `cp` has created `x`, so also
+                // name the place it will lead to.
+                let mut direct = PathBuf::new();
+                for part in inside.components() {
+                    if part != Component::ParentDir {
+                        direct.push(part);
+                    } else if !direct.pop() {
+                        break;
+                    }
+                }
+                if direct != inside {
+                    pairs.push((source.clone(), folder.join(direct)));
+                }
                 pairs.push((source, folder.join(inside)));
                 continue;
             }
