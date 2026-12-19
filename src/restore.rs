@@ -8,6 +8,7 @@
 //! The saved copy stays in the store until cleanup, unless the restored files
 //! *are* the saved ones, put back by hard link. Then the store lets go of them.
 
+use std::collections::{HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
@@ -18,7 +19,7 @@ use rustix::io::Errno;
 
 use crate::copy::{Copier, measure, remove_tree};
 use crate::error::{Error, Result};
-use crate::manifest::{Change, Entry, Manifest, State};
+use crate::manifest::{Change, Entry, Kind, Manifest, Stamp, State};
 use crate::settle::{is_safe, still_missing};
 use crate::store::Store;
 
@@ -26,10 +27,22 @@ use crate::store::Store;
 pub enum Outcome {
     /// Back where it was.
     Restored(PathBuf),
+    /// Back where it was before the command moved it. If something is there
+    /// by now, `to` is a name next to it.
+    MovedBack { from: PathBuf, to: PathBuf },
+    /// It was moved to another disk. A copy is back, and the one over there is
+    /// left alone, because removing it would mean deleting the user's file.
+    CopiedBack { from: PathBuf, to: PathBuf },
+    /// Back where it was. What the command had put there is next to it,
+    /// because it could not be moved into the store.
+    Swapped { path: PathBuf, newer: PathBuf },
     /// Something newer was in the way, so it was placed next to it.
     Beside { original: PathBuf, placed: PathBuf },
     /// It was never saved, so it cannot come back.
     NeverSaved { path: PathBuf, why: String },
+    /// It was moved, and is no longer where it was moved to. There is nothing
+    /// left to retry, so this does not keep the action open.
+    Gone { path: PathBuf, why: String },
     /// It could not be restored now. The saved copy is untouched.
     Failed { path: PathBuf, why: String },
 }
@@ -55,14 +68,25 @@ pub fn restore(store: &Store, id: &str) -> Result<Vec<Outcome>> {
     }
     let mut handed_over = Vec::new();
     let mut outcomes = Vec::new();
-    for index in 0..manifest.entries.len() {
+    for index in order(&manifest.entries) {
         if manifest.entries[index].restored_to.is_some() {
             continue;
         }
-        let (outcome, linked) = restore_entry(store, &manifest, index);
-        if let Outcome::Restored(to) | Outcome::Beside { placed: to, .. } = &outcome {
+        let replaced = store.action_dir(id).join(format!("data/replaced-{index}"));
+        let (outcome, linked) = if manifest.entries[index].change == Change::Moved {
+            (move_back(&manifest, index), false)
+        } else {
+            restore_entry(store, &manifest, index, &replaced)
+        };
+        if let Outcome::Restored(to)
+        | Outcome::MovedBack { to, .. }
+        | Outcome::CopiedBack { to, .. }
+        | Outcome::Swapped { path: to, .. }
+        | Outcome::Beside { placed: to, .. } = &outcome
+        {
             let entry = &mut manifest.entries[index];
             entry.restored_to = Some(to.clone());
+            entry.replaced_size = fs::symlink_metadata(&replaced).map_or(0, |m| m.len());
             if linked && !unfinished {
                 handed_over.extend(entry.saved_as.take());
             }
@@ -84,8 +108,52 @@ pub fn restore(store: &Store, id: &str) -> Result<Vec<Outcome>> {
     Ok(outcomes)
 }
 
+/// Moved things go back first, to clear the way for what they replaced. Among
+/// them, each waits until its place is free and its folder is back.
+fn order(entries: &[Entry]) -> Vec<usize> {
+    let is_moved = |i: &usize| entries[*i].change == Change::Moved;
+    let (moved, rest): (VecDeque<usize>, Vec<usize>) = (
+        (0..entries.len()).filter(is_moved).collect(),
+        (0..entries.len()).filter(|i| !is_moved(i)).collect(),
+    );
+    let mut waiting = moved;
+    let mut homes: HashSet<&Path> = HashSet::new();
+    let mut occupied: HashSet<&Path> = HashSet::new();
+    for i in &waiting {
+        homes.insert(&entries[*i].path);
+        occupied.extend(entries[*i].moved_to.as_deref());
+    }
+    let mut order = Vec::new();
+    let mut postponed = 0;
+    while let Some(i) = waiting.pop_front() {
+        let path = &entries[i].path;
+        let blocked = path.ancestors().any(|p| occupied.contains(p))
+            || path.ancestors().skip(1).any(|p| homes.contains(p));
+        // If all that are left wait for each other, go ahead regardless. The
+        // worst that can happen is that one is put next to its place.
+        if blocked && postponed < waiting.len() {
+            waiting.push_back(i);
+            postponed += 1;
+            continue;
+        }
+        postponed = 0;
+        homes.remove(path.as_path());
+        if let Some(to) = &entries[i].moved_to {
+            occupied.remove(to.as_path());
+        }
+        order.push(i);
+    }
+    order.extend(rest);
+    order
+}
+
 /// Also returns whether everything was put back by link.
-fn restore_entry(store: &Store, manifest: &Manifest, index: usize) -> (Outcome, bool) {
+fn restore_entry(
+    store: &Store,
+    manifest: &Manifest,
+    index: usize,
+    replaced: &Path,
+) -> (Outcome, bool) {
     let entry = &manifest.entries[index];
     let path = entry.path.clone();
     let Some(saved_as) = &entry.saved_as else {
@@ -93,13 +161,14 @@ fn restore_entry(store: &Store, manifest: &Manifest, index: usize) -> (Outcome, 
         let why = why.unwrap_or_else(|| "no reason was recorded".to_owned());
         return (Outcome::NeverSaved { path, why }, false);
     };
-    if entry.change != Change::Deleted {
-        let why = "only deleted files can be restored so far".to_owned();
+    if entry.change == Change::Created {
+        let why = "this version cannot undo that".to_owned();
         return (Outcome::Failed { path, why }, false);
     }
-    match place(store, manifest, index, entry, saved_as) {
-        Ok((placed, linked)) if placed == path => (Outcome::Restored(path), linked),
-        Ok((placed, linked)) => {
+    match place(store, manifest, index, entry, saved_as, replaced) {
+        Ok((_, _, Some(newer))) => (Outcome::Swapped { path, newer }, false),
+        Ok((placed, linked, None)) if placed == path => (Outcome::Restored(path), linked),
+        Ok((placed, linked, None)) => {
             let original = path;
             (Outcome::Beside { original, placed }, linked)
         }
@@ -116,7 +185,8 @@ fn place(
     index: usize,
     entry: &Entry,
     saved_as: &Path,
-) -> io::Result<(PathBuf, bool)> {
+    replaced: &Path,
+) -> io::Result<(PathBuf, bool, Option<PathBuf>)> {
     let damaged = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why.to_owned());
 
     if !is_safe(&store.action_dir(&manifest.id), saved_as) {
@@ -141,34 +211,154 @@ fn place(
     }
 
     fs::create_dir_all(parent)?;
-    let temp = parent.join(format!(
-        ".undo-{}-{index}-{}.tmp",
-        manifest.id,
-        std::process::id()
-    ));
+    let temp = temp_name(parent, &manifest.id, index);
     let mut copier = Copier::restoring();
     copier.copy(&saved, &temp)?;
 
-    let mut target = entry.path.clone();
-    let mut attempt = 0;
+    if let Some(after) = &entry.after
+        && swap_if_unchanged(&temp, &entry.path, after)
+    {
+        // `temp` now holds what the command wrote. The user may still want it,
+        // so it goes into the store until cleanup.
+        let newer = match fs::rename(&temp, replaced) {
+            Ok(()) => None,
+            Err(_) => Some(move_near(&temp, parent, name, "replaced", &manifest.id)?),
+        };
+        return Ok((entry.path.clone(), copier.all_linked, newer));
+    }
+    match move_into(&temp, &entry.path, parent, name, &manifest.id) {
+        Ok(placed) => Ok((placed, copier.all_linked, None)),
+        Err(e) => {
+            let _ = remove_tree(&temp);
+            Err(e)
+        }
+    }
+}
+
+/// Reverses a move, taking along any edits made since.
+fn move_back(manifest: &Manifest, index: usize) -> Outcome {
+    let entry = &manifest.entries[index];
+    let path = entry.path.clone();
+    let failed = |why: String| Outcome::Failed {
+        path: path.clone(),
+        why,
+    };
+    let (Some(from), Some(parent), Some(name)) = (
+        entry.moved_to.clone(),
+        entry.path.parent(),
+        entry.path.file_name(),
+    ) else {
+        return failed("its recorded path is not usable".to_owned());
+    };
+    let gone = |why: String| Outcome::Gone {
+        path: path.clone(),
+        why,
+    };
+    let place = |s: Stamp| (s.dev, s.ino);
+    let before = entry.before.map(place);
+    let Ok(meta) = fs::symlink_metadata(&from) else {
+        // An earlier undo moved it and was killed before recording that.
+        if before.is_some() && Stamp::read(&path).map(place) == before {
+            return Outcome::MovedBack { from, to: path };
+        }
+        return gone(format!("it is no longer at {}", from.display()));
+    };
+    let same_kind = match entry.kind {
+        Kind::Dir => meta.is_dir(),
+        Kind::Symlink => meta.is_symlink(),
+        Kind::File => meta.is_file(),
+        Kind::Other => !meta.is_dir() && !meta.is_file() && !meta.is_symlink(),
+    };
+    if !same_kind {
+        return gone(format!("something else is at {} now", from.display()));
+    }
+    if !path.is_absolute() || !from.is_absolute() {
+        return failed("its recorded path is not usable".to_owned());
+    }
+    if let Err(e) = fs::create_dir_all(parent) {
+        return failed(e.to_string());
+    }
+    match move_into(&from, &entry.path, parent, name, &manifest.id) {
+        Ok(to) => Outcome::MovedBack { from, to },
+        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
+            let temp = temp_name(parent, &manifest.id, index);
+            let copied = Copier::restoring()
+                .copy(&from, &temp)
+                .and_then(|()| move_into(&temp, &entry.path, parent, name, &manifest.id));
+            match copied {
+                Ok(to) => Outcome::CopiedBack { from, to },
+                Err(e) => {
+                    let _ = remove_tree(&temp);
+                    failed(e.to_string())
+                }
+            }
+        }
+        Err(e) => failed(e.to_string()),
+    }
+}
+
+fn temp_name(parent: &Path, id: &str, index: usize) -> PathBuf {
+    parent.join(format!(".undo-{id}-{index}-{}.tmp", std::process::id()))
+}
+
+/// Puts `temp` at `target` and what was there at `temp`, but only if that is
+/// still what the command left. Returns whether it did.
+///
+/// Both files exist under one name or the other at every moment. Checking once
+/// more after the swap catches a program that wrote at the last instant.
+fn swap_if_unchanged(temp: &Path, target: &Path, after: &Stamp) -> bool {
+    let unchanged = |path| Stamp::read(path).is_some_and(|now| now.same_version(after));
+    let swap = || rustix::fs::renameat_with(CWD, temp, CWD, target, RenameFlags::EXCHANGE);
+    if !unchanged(target) || swap().is_err() {
+        return false;
+    }
+    if unchanged(temp) {
+        return true;
+    }
+    // If swapping back fails, the newer file is at `temp`. `false` then makes
+    // the caller put it next to `target`, so it is kept either way.
+    let _ = swap();
+    false
+}
+
+/// Moves to `target`, or next to it if something is there.
+fn move_into(
+    from: &Path,
+    target: &Path,
+    parent: &Path,
+    name: &OsStr,
+    id: &str,
+) -> io::Result<PathBuf> {
+    match move_without_replacing(from, target) {
+        Ok(()) => Ok(target.to_owned()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            move_near(from, parent, name, "restored", id)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn move_near(
+    from: &Path,
+    parent: &Path,
+    name: &OsStr,
+    label: &str,
+    id: &str,
+) -> io::Result<PathBuf> {
+    let mut attempt = 1;
     loop {
-        match move_without_replacing(&temp, &target) {
-            Ok(()) => return Ok((target, copier.all_linked)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                attempt += 1;
-                target = parent.join(beside(name, &manifest.id, attempt));
-            }
-            Err(e) => {
-                let _ = remove_tree(&temp);
-                return Err(e);
-            }
+        let target = parent.join(beside(name, label, id, attempt));
+        match move_without_replacing(from, &target) {
+            Ok(()) => return Ok(target),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => attempt += 1,
+            Err(e) => return Err(e),
         }
     }
 }
 
 /// `notes.txt` becomes `notes.txt.restored-<id>`, then `...-2`, `...-3`.
-fn beside(name: &OsStr, id: &str, attempt: u32) -> OsString {
-    let mut suffix = format!("restored-{id}");
+fn beside(name: &OsStr, label: &str, id: &str, attempt: u32) -> OsString {
+    let mut suffix = format!("{label}-{id}");
     if attempt > 1 {
         suffix.push_str(&format!("-{attempt}"));
     }
@@ -235,6 +425,6 @@ mod tests {
     #[test]
     fn long_names_still_fit() {
         let long = "x".repeat(250);
-        assert!(beside(OsStr::new(&long), "20261219-143205-004217", 12).len() <= 255);
+        assert!(beside(OsStr::new(&long), "restored", "20261219-143205-004217", 12).len() <= 255);
     }
 }

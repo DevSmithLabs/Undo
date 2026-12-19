@@ -12,10 +12,13 @@ use undo::args;
 use undo::cleanup::{self, Policy};
 use undo::copy::Limits;
 use undo::manifest::{Manifest, State};
+use undo::plan::{self, Plan};
 use undo::restore::{Outcome, restore};
 use undo::settle;
 use undo::snapshot::{Request, save};
 use undo::store::Store;
+
+use crate::cli::Program;
 
 type Result = std::result::Result<ExitCode, Box<dyn Error>>;
 
@@ -24,28 +27,45 @@ const MAX_LINES: usize = 10;
 
 const BUSY: &str = "another terminal is saving or restoring files. Try again in a moment";
 
-/// Called by the hook before `rm` runs. Prints only the action ID to stdout.
-pub fn snap_rm(typed: &[OsString]) -> Result {
-    let rm = args::rm(typed);
+/// Called by the hook before a command runs. Prints only the action ID to
+/// stdout.
+pub fn snap(program: Program, typed: &[OsString]) -> Result {
     let cwd = std::env::current_dir()
         .map_err(|e| format!("nothing was saved, because the current folder is gone: {e}"))?;
-    let targets: Vec<_> = rm
-        .targets
-        .into_iter()
-        .filter(|t| {
-            let target = std::fs::symlink_metadata(cwd.join(t));
-            target.is_ok_and(|meta| rm.folders || !meta.is_dir())
-        })
-        .collect();
-    if targets.is_empty() {
+    let mut targets = Vec::new();
+    let mut plan = Plan::default();
+    let command = match program {
+        Program::Rm => {
+            let rm = args::rm(typed);
+            targets = rm.targets;
+            targets.retain(|t| {
+                let target = std::fs::symlink_metadata(cwd.join(t));
+                target.is_ok_and(|meta| rm.folders || !meta.is_dir())
+            });
+            plan.by_link = true;
+            "rm"
+        }
+        Program::Mv => {
+            plan = plan::mv(typed, &cwd);
+            "mv"
+        }
+        Program::Cp => {
+            plan = plan::cp(typed, &cwd);
+            "cp"
+        }
+    };
+    targets.append(&mut plan.deletes);
+    if targets.is_empty() && plan.overwrites.is_empty() && plan.moves.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
     let request = Request {
-        command: "rm",
+        command,
         args: typed,
         cwd: &cwd,
         targets: &targets,
-        by_link: true,
+        overwrites: &plan.overwrites,
+        moves: &plan.moves,
+        by_link: plan.by_link,
     };
     let store = open_store().map_err(|e| format!("nothing was saved: {e}"))?;
     let saved = save(&store, &request, Limits::default());
@@ -160,6 +180,19 @@ fn report(action: &Manifest, outcomes: &[Outcome]) -> ExitCode {
     for outcome in outcomes {
         match outcome {
             Outcome::Restored(path) => good.push(format!("restored {}", show(path))),
+            Outcome::MovedBack { from, to } => {
+                good.push(format!("moved {} back to {}", show(from), show(to)));
+            }
+            Outcome::CopiedBack { from, to } => good.push(format!(
+                "copied {} back to {}, and left the one on the other disk alone",
+                show(from),
+                show(to)
+            )),
+            Outcome::Swapped { path, newer } => good.push(format!(
+                "restored {}, and put the newer one in {}",
+                show(path),
+                show(newer)
+            )),
             Outcome::Beside { original, placed } => good.push(format!(
                 "kept your newer {}, and put the old one in {}",
                 show(original),
@@ -167,6 +200,9 @@ fn report(action: &Manifest, outcomes: &[Outcome]) -> ExitCode {
             )),
             Outcome::NeverSaved { path, why } => {
                 bad.push(format!("{} was never saved: {why}", show(path)));
+            }
+            Outcome::Gone { path, why } => {
+                bad.push(format!("could not bring back {}: {why}", show(path)));
             }
             Outcome::Failed { path, why } => bad.push(format!(
                 "could not restore {}: {why}. The saved copy is safe; run undo again to retry",

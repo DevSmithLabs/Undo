@@ -1,7 +1,9 @@
 //! The record of one action, stored as `manifest.json`.
 
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
+use std::fs::{self, Metadata};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +28,8 @@ impl Manifest {
     /// Bytes still held in the store for this action.
     pub fn stored_bytes(&self) -> u64 {
         let held = self.entries.iter().filter(|e| e.saved_as.is_some());
-        held.map(|e| e.size).sum()
+        let replaced: u64 = self.entries.iter().map(|e| e.replaced_size).sum();
+        held.map(|e| e.size).sum::<u64>() + replaced
     }
 }
 
@@ -75,9 +78,89 @@ pub struct Entry {
     /// Saved, but with something the user should know about.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// For `moved`: where it went.
+    #[serde(default, with = "os_path_opt", skip_serializing_if = "Option::is_none")]
+    pub moved_to: Option<PathBuf>,
+    /// What was at `path` just before the command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Stamp>,
+    /// `before` was so recent that a further change might not show in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recheck: bool,
+    /// For `overwritten`: what the command left at `path`. Only if this is
+    /// still there may undo take its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Stamp>,
+    /// Size of the file that undo replaced and moved into the store.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub replaced_size: u64,
     /// Set once this entry has been brought back.
     #[serde(default, with = "os_path_opt", skip_serializing_if = "Option::is_none")]
     pub restored_to: Option<PathBuf>,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+impl Entry {
+    pub fn new(path: PathBuf, change: Change, kind: Kind) -> Self {
+        Self {
+            path,
+            change,
+            kind,
+            size: 0,
+            items: 0,
+            saved_as: None,
+            skipped_reason: None,
+            warnings: Vec::new(),
+            moved_to: None,
+            before: None,
+            recheck: false,
+            after: None,
+            replaced_size: 0,
+            restored_to: None,
+        }
+    }
+}
+
+/// Enough about a file to notice whether it changed, without reading it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stamp {
+    pub dev: u64,
+    pub ino: u64,
+    pub mode: u32,
+    pub size: u64,
+    pub mtime: (i64, i64),
+    /// The system updates this on every change. Programs cannot fake it.
+    pub ctime: (i64, i64),
+}
+
+impl Stamp {
+    pub fn of(meta: &Metadata) -> Self {
+        Self {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            mode: meta.mode(),
+            size: meta.len(),
+            mtime: (meta.mtime(), meta.mtime_nsec()),
+            ctime: (meta.ctime(), meta.ctime_nsec()),
+        }
+    }
+
+    pub fn read(path: &Path) -> Option<Self> {
+        fs::symlink_metadata(path).ok().map(|m| Self::of(&m))
+    }
+
+    /// The same version of a file, even if it was deleted and restored in
+    /// between, which gives it a new `ctime` and perhaps a new `ino`.
+    pub fn same_version(&self, other: &Self) -> bool {
+        (self.mode, self.size, self.mtime) == (other.mode, other.size, other.mtime)
+    }
 }
 
 /// File names on Unix are bytes, but JSON only holds text. Normal names are

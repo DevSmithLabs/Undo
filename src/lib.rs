@@ -8,6 +8,7 @@ pub mod clock;
 pub mod copy;
 pub mod error;
 pub mod manifest;
+pub mod plan;
 pub mod restore;
 pub mod settle;
 pub mod snapshot;
