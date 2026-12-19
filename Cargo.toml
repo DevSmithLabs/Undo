@@ -5,7 +5,7 @@ edition = "2024"
 # The oldest Rust that works: file locks arrived in 1.89.
 rust-version = "1.89"
 description = "Bring back files lost to a bad rm, mv or cp"
-repository = "https://github.com/DevSmithLabs/Undo"
+repository = "https://github.com/DevSmithLabs/putback"
 license = "MIT"
 # Not ready to publish to crates.io yet.
 publish = false
