@@ -14,7 +14,7 @@
 <img height="26" alt="Shell: zsh" src="https://img.shields.io/badge/Shell-zsh-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=zsh&logoColor=white">
 <img height="26" alt="Runs on Linux" src="https://img.shields.io/badge/Linux-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=linux&logoColor=white">
 <img height="26" alt="macOS support is early and needs testers" src="https://img.shields.io/badge/macOS-early-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=apple&logoColor=white">
-<a href="https://github.com/DevSmithLabs/Undo/actions/workflows/ci.yml"><img height="26" alt="Test results on main" src="https://img.shields.io/github/actions/workflow/status/DevSmithLabs/Undo/ci.yml?branch=main&style=for-the-badge&label=Tests&labelColor=0d1b2e&logo=githubactions&logoColor=white"></a>
+<a href="https://github.com/DevSmithLabs/putback/actions/workflows/ci.yml"><img height="26" alt="Test results on main" src="https://img.shields.io/github/actions/workflow/status/DevSmithLabs/putback/ci.yml?branch=main&style=for-the-badge&label=Tests&labelColor=0d1b2e&logo=githubactions&logoColor=white"></a>
 <img height="26" alt="Status: early development" src="https://img.shields.io/badge/Status-early-475569?style=for-the-badge&labelColor=0d1b2e">
 </p>
 
@@ -110,9 +110,9 @@ We tested two of the closest alternatives. The results, including where they bea
 
 ## Get involved
 
-**Have you ever lost a file to `rm`, `mv` or `cp`?** [Tell us what happened](https://github.com/DevSmithLabs/Undo/issues/new). Real stories decide what we build first.
+**Have you ever lost a file to `rm`, `mv` or `cp`?** [Tell us what happened](https://github.com/DevSmithLabs/putback/issues/new). Real stories decide what we build first.
 
-**Do you use a Mac?** We develop on Linux and need early macOS testers. [Open an issue](https://github.com/DevSmithLabs/Undo/issues/new) and say hello.
+**Do you use a Mac?** We develop on Linux and need early macOS testers. [Open an issue](https://github.com/DevSmithLabs/putback/issues/new) and say hello.
 
 ---
 
