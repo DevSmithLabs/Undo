@@ -38,6 +38,8 @@ flowchart LR
 3. **Your command runs normally.** If saving fails, you get a warning and the command still runs.
 4. **`undo` puts the files back.** Old copies are removed by age and total size.
 
+For the details, see [how the engine works](docs/architecture.md).
+
 ## Planned commands
 
 | Command | What it will do |
