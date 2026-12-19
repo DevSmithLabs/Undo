@@ -6,10 +6,12 @@ Run it again after changing anything here, such as the tool's name:
 The terminal text is what the real commands print.
 """
 
+import base64
 import random
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+HERE = Path(__file__).parent
 LOOP = 15.0  # seconds
 BLUE, SKY, RED = "#2F74FF", "#5CC8FF", "#F0524B"
 THEMES = {
@@ -20,54 +22,7 @@ THEMES = {
 # When things happen, in seconds.
 TYPE_RM, SAVE, GONE, TYPE_CD, TYPE_UNDO, BACK, TYPE_LS, END = 0.8, 2.4, 4.3, 6.0, 8.3, 9.6, 11.6, 14.6
 
-# ---------- The six photos, 12 x 9 pixels each
-
-
-def canvas(sky):
-    return [[sky] * 12 for _ in range(9)]
-
-
-def put(art, colour, *boxes):
-    for x, y, w, h in boxes:
-        for row in art[y : y + h]:
-            row[x : x + w] = [colour] * w
-    return art
-
-
-def photos():
-    cat = canvas("#F2B8A0")
-    put(cat, "#3B3550", (3, 3, 6, 5), (3, 1, 1, 2), (8, 1, 1, 2), (4, 2, 1, 1), (7, 2, 1, 1), (2, 8, 8, 1))
-    put(cat, "#FFD65C", (4, 4, 1, 1), (7, 4, 1, 1))
-    put(cat, "#F2B8A0", (5, 6, 2, 1))
-    hills = canvas("#9ADBF5")
-    put(hills, "#FFFFFF", (1, 1, 3, 1), (2, 0, 1, 1))
-    put(hills, "#5B7FA6", (6, 3, 3, 1), (5, 4, 5, 1), (4, 5, 7, 1), (7, 2, 1, 1))
-    put(hills, "#3E9B62", (0, 6, 12, 3), (0, 5, 4, 1))
-    put(hills, "#2E7A4C", (4, 7, 8, 2), (7, 6, 5, 1))
-    home = canvas("#FFC98A")
-    put(home, "#B8433F", (5, 1, 2, 1), (4, 2, 4, 1), (3, 3, 6, 1))
-    put(home, "#FFF3DF", (4, 4, 4, 4))
-    put(home, "#6B4A3A", (5, 6, 1, 2))
-    put(home, "#5CC8FF", (6, 5, 1, 1))
-    put(home, "#5FA05A", (0, 8, 12, 1))
-    put(home, "#3E7A45", (10, 5, 1, 3), (9, 6, 3, 1))
-    moon = canvas("#1B2350")
-    put(moon, "#FFE9A8", (7, 1, 3, 3))
-    put(moon, "#1B2350", (7, 1, 1, 1))
-    put(moon, "#FFFFFF", (1, 1, 1, 1), (4, 3, 1, 1), (2, 5, 1, 1), (10, 5, 1, 1))
-    put(moon, "#323E80", (0, 7, 12, 2), (2, 6, 4, 1), (8, 6, 3, 1))
-    sea = canvas("#FF9D6E")
-    put(sea, "#FFE08A", (4, 2, 4, 3), (5, 1, 2, 1))
-    put(sea, "#2A5C9A", (0, 5, 12, 4))
-    put(sea, "#FFE08A", (4, 6, 4, 1), (5, 8, 2, 1))
-    put(sea, "#4F86C6", (0, 7, 3, 1), (9, 6, 3, 1))
-    tree = canvas("#CDEBD0")
-    put(tree, "#E36F9A", (3, 1, 6, 4), (4, 0, 4, 1), (2, 2, 8, 2))
-    put(tree, "#F7A8C4", (4, 1, 2, 1), (7, 2, 2, 1), (3, 3, 1, 1))
-    put(tree, "#7A5340", (5, 5, 2, 3))
-    put(tree, "#6DB277", (0, 8, 12, 1), (1, 7, 2, 1))
-    return [cat, hills, home, moon, sea, tree]
-
+PHOTOS = ["cat", "hills", "home", "moon", "sea", "tree"]
 
 # ---------- Helpers
 
@@ -101,29 +56,29 @@ def mono(x, y, text, fill, size=14, step=8.4, extra=""):
 
 PX = 9
 TILE_W, TILE_H = 12 * PX, 9 * PX
+COLUMNS, ROWS = 12, 9  # pieces each photo breaks into
 HOME = [(480 + c * 132, 92 + r * 91) for r in range(2) for c in range(3)]
 STORE = [(487 + i * 62, 331) for i in range(6)]
 
 
-def tile_symbols(arts):
+def definitions():
+    """Each photo twice: whole, and as a pattern to cut the pieces from.
+
+    They are inside the SVG because GitHub does not load images it links to.
+    """
     out = []
-    for n, art in enumerate(arts):
-        cells = []
-        for y, row in enumerate(art):
-            x = 0
-            while x < 12:
-                end = x
-                while end < 12 and row[end] == row[x]:
-                    end += 1
-                # Slightly too large, so no gaps show between them.
-                cells.append(f'<path fill="{row[x]}" d="M{x * PX} {y * PX}h{(end - x) * PX}v{PX}h-{(end - x) * PX}z"/>')
-                x = end
-        out.append(f'<g id="p{n}" shape-rendering="crispEdges">{"".join(cells)}</g>')
+    for n, (name, (x, y)) in enumerate(zip(PHOTOS, HOME)):
+        data = base64.b64encode((HERE / "demo-photos" / f"{name}.jpg").read_bytes()).decode()
+        out.append(f'<image id="p{n}" width="{TILE_W}" height="{TILE_H}" href="data:image/jpeg;base64,{data}"/>')
+        out.append(
+            f'<pattern id="c{n}" patternUnits="userSpaceOnUse" x="{x}" y="{y}" width="{TILE_W}" height="{TILE_H}">'
+            f'<use href="#p{n}"/></pattern>'
+        )
     return "<defs>" + "".join(out) + "</defs>"
 
 
-def shards(arts):
-    """The same photos in loose pixels, which fall when `rm` runs."""
+def shards():
+    """The same photos in loose pieces, which fall when `rm` runs."""
     rng = random.Random(7)
     kinds = 12
     for k in range(kinds):
@@ -136,18 +91,20 @@ def shards(arts):
             (LOOP - 0.01, "transform:none;opacity:1"),
         )
     out = []
-    for n, (art, (hx, hy)) in enumerate(zip(arts, HOME)):
-        for y, row in enumerate(art):
+    for n, (hx, hy) in enumerate(HOME):
+        pieces = []
+        for y in range(ROWS):
             x = 0
-            while x < 12:
-                w = 2 if x < 11 and row[x + 1] == row[x] and rng.random() < 0.7 else 1
+            while x < COLUMNS:
+                w = 2 if x < COLUMNS - 1 and rng.random() < 0.4 else 1
                 delay = (n % 3) * 0.1 + x * 0.015 + rng.random() * 0.12
-                out.append(
-                    f'<rect class="f{rng.randrange(kinds)}" x="{hx + x * PX}" y="{hy + y * PX}" width="{w * PX}.3" '
-                    f'height="{PX}.3" fill="{row[x]}" style="animation-delay:{delay:.2f}s"/>'
+                pieces.append(
+                    f'<rect class="f{rng.randrange(kinds)}" x="{hx + x * PX}" y="{hy + y * PX}" '
+                    f'width="{w * PX}" height="{PX}" style="animation-delay:{delay:.2f}s"/>'
                 )
                 x += w
-    # Loose pixels show faint seams, so cover them until they start to fall.
+        out.append(f'<g fill="url(#c{n})">{"".join(pieces)}</g>')
+    # Loose pieces show faint seams, so cover them until they start to fall.
     frames("whole", (GONE, "opacity:1"), (GONE + 0.01, "opacity:0"), (LOOP - 0.02, "opacity:0"), (LOOP - 0.01, "opacity:1"))
     whole = "".join(f'<use href="#p{n}" x="{x}" y="{y}"/>' for n, (x, y) in enumerate(HOME))
     return f'<g class="bits">{"".join(out)}</g><g class="whole">{whole}</g>'
@@ -223,7 +180,6 @@ class Terminal:
 
 def draw(name, c):
     CSS.clear()
-    arts = photos()
 
     term = Terminal(22, 108, c)
     term.command("rm -rf photos", TYPE_RM, RED)
@@ -271,7 +227,7 @@ def draw(name, c):
     slots = "".join(f'<rect x="{x}" y="{y}" width="48" height="36" fill="{c["slot"]}"/>' for x, y in STORE)
     homes = "".join(f'<rect x="{x}" y="{y}" width="{TILE_W}" height="{TILE_H}" fill="{c["slot"]}"/>' for x, y in HOME)
     body = [
-        tile_symbols(arts),
+        definitions(),
         "".join(head),
         panel(6, 50, 438, 334),
         f'<text class="ui" x="22" y="76" fill="{c["dim"]}">Terminal</text>',
@@ -283,7 +239,7 @@ def draw(name, c):
         panel(458, 296, 416, 88, 'class="pulse"'),
         f'<text class="ui" x="474" y="319" fill="{c["dim"]}">Undo’s private store</text>',
         slots,
-        shards(arts),
+        shards(),
         travellers(c),
     ]
     css = (
@@ -300,7 +256,7 @@ def draw(name, c):
         "Undo first saves them to its private store. The photos are then deleted. When undo is typed, they come back.</desc>"
         f"<style>{css}</style>{''.join(body)}</svg>\n"
     )
-    Path(__file__).with_name(f"undo-demo-{name}.svg").write_text(svg)
+    (HERE / f"undo-demo-{name}.svg").write_text(svg)
 
 
 for theme, colours in THEMES.items():
