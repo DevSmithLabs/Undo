@@ -1,0 +1,39 @@
+#!/bin/sh
+# A stand-in for the real engine, used only by the hook tests.
+# It writes what it was called with to $FAKE_LOG, and FAKE_MODE picks
+# how it behaves, so we can test the hook before the engine exists.
+#
+#   ok          print an action ID (default)
+#   empty       print nothing (nothing was saved)
+#   fail        print an error and exit 3
+#   crash       kill itself with SIGSEGV, like a real crash
+#   garbage     print something that is not a valid action ID
+#   finishfail  snap works, but finish exits 4
+
+log=${FAKE_LOG:-/dev/null}
+sub=$1
+shift
+
+case $sub in
+  snap)
+    {
+      printf 'snap cwd=%s\n' "$PWD"
+      for a in "$@"; do printf 'arg=[%s]\n' "$a"; done
+    } >>"$log"
+    # The hook must give us an empty stdin. If we can read anything,
+    # we would have stolen input meant for the user's command.
+    if IFS= read -r _line; then printf 'stdin-had-data\n' >>"$log"; fi
+    case ${FAKE_MODE:-ok} in
+      ok | finishfail) echo 20261219-143205-7f3a ;;
+      empty) ;;
+      fail) echo "fake engine: something broke" >&2; exit 3 ;;
+      crash) kill -SEGV $$ ;;
+      garbage) printf 'not an id; rm -rf /\n' ;;
+    esac
+    ;;
+  finish)
+    printf 'finish %s %s\n' "$1" "$2" >>"$log"
+    [ "${FAKE_MODE:-ok}" = finishfail ] && exit 4
+    ;;
+esac
+exit 0
