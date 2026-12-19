@@ -1,0 +1,57 @@
+# Runs every check on Linux and macOS for each pull request and each push to main.
+# Neither of us has a Mac, so this is our regular macOS testing.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to the same pull request cancels the run that is now out of date.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      # Let both finish, so a macOS failure never hides a Linux one.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      # macOS already ships with zsh.
+      - name: Install zsh
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Engine tests
+        run: cargo test --locked
+
+      - name: Hook tests (fake engine)
+        run: zsh tests/shell/run.zsh
+
+      - name: End-to-end tests (real hook, engine and rm)
+        run: zsh tests/shell/e2e.zsh

@@ -24,8 +24,8 @@ None of these need the engine to be finished.
 ## Your tasks
 
 - [x] (a) README fixes
-- [ ] (a) CI on Linux and macOS, with real zsh tests
-- [ ] (b) zsh hook for `rm`
+- [x] (a) CI on Linux and macOS, with real zsh tests
+- [x] (b) zsh hook for `rm`
 - [ ] (c) zsh hooks for `mv` and `cp`
 - [ ] (d) `undo list` and `undo show <id>`, which read `manifest.json`
 - [ ] (d) `--help` text and clear error messages
