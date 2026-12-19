@@ -41,13 +41,10 @@ Undo is designed to save a copy just before the damage happens. You keep typing 
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A["You type<br/>rm, mv or cp"] --> B["Undo saves<br/>the affected files"]
-    B --> C["Your command<br/>runs as normal"]
-    C -. "made a mistake?" .-> D["undo"]
-    D --> E["Files return"]
-```
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/undo-demo-light.svg">
+  <img src="assets/undo-demo-dark.svg" width="100%" alt="Six photos are in a folder. When rm -rf photos is typed, Undo saves them to its private store first, and then they are deleted. Typing undo brings them all back.">
+</picture>
 
 1. **A small zsh hook** catches `rm`, `mv` and `cp`. It runs after zsh expands `*.txt` and `$VAR`, so it sees the real file names.
 2. **The affected files are saved** to a private folder that only you can read. Where the disk supports instant clones, saving takes almost no time or space.
