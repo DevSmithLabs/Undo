@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -101,11 +102,20 @@ pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<M
 
 /// Resolves the targets that exist, parents before their children.
 fn existing_targets(request: &Request) -> Vec<(PathBuf, Kind)> {
-    let mut found: Vec<(PathBuf, Kind)> = request
+    // `rm -r link/` follows the link and deletes what is in the folder. Save
+    // both, and `finish` drops whichever was left alone.
+    let followed = request
         .targets
         .iter()
-        .filter_map(|target| {
-            let path = resolve(request.cwd, target)?;
+        .filter(|t| t.as_os_str().as_bytes().ends_with(b"/"))
+        .filter_map(|t| fs::canonicalize(request.cwd.join(t)).ok());
+    let named = request
+        .targets
+        .iter()
+        .filter_map(|target| resolve(request.cwd, target));
+    let mut found: Vec<(PathBuf, Kind)> = named
+        .chain(followed)
+        .filter_map(|path| {
             let file_type = fs::symlink_metadata(&path).ok()?.file_type();
             let kind = if file_type.is_symlink() {
                 Kind::Symlink
