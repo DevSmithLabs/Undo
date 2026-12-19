@@ -29,7 +29,7 @@ None of these need the engine to be finished.
 - [x] (c) zsh hooks for `mv` and `cp`
 - [ ] (d) `putback list` and `putback show <id>`, which read `manifest.json`
 - [ ] (d) `--help` text and clear error messages
-- [ ] (e) Installer and uninstaller
+- [x] (e) Installer and uninstaller
 - [ ] (e) MIT license, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue and PR templates
 - [ ] (e) Demo GIF and launch posts
 

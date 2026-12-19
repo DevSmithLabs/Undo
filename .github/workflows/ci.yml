@@ -7,6 +7,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The release workflow runs these same checks before it builds anything.
+  workflow_call:
 
 permissions:
   contents: read
@@ -55,3 +57,6 @@ jobs:
 
       - name: End-to-end tests (real hook, engine and rm)
         run: zsh tests/shell/e2e.zsh
+
+      - name: Installer and uninstaller tests
+        run: zsh tests/install/run.zsh
