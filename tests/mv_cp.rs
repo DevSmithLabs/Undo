@@ -115,6 +115,15 @@ fn mv_of_folders_and_odd_names() {
     );
 }
 
+/// `cp` creates `d/x` on the way, and only then does `d/x/../b` lead anywhere.
+#[cfg(target_os = "linux")]
+#[test]
+fn cp_with_parents_and_dots() {
+    let setup = "mkdir x d; echo A > b; echo B > d/b";
+    reversed(setup, "cp --parents x/../b d");
+    reversed(setup, "cp --parents ./x/.././b d");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn mv_with_gnu_options() {
