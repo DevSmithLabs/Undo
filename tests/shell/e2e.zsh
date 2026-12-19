@@ -56,7 +56,10 @@ describe() {
   local -A st
   for item in $dir/**/*(DNon); do
     zstat -L -H st -- $item || continue
-    local line="${item#$dir/} mode=$st[mode] mtime=$st[mtime]"
+    local line="${item#$dir/} mode=$st[mode]"
+    # Not for folders: theirs changes whenever a file goes in or out, so a test
+    # would fail whenever the clock reached the next second halfway through.
+    [[ -L $item || ! -d $item ]] && line+=" mtime=$st[mtime]"
     if [[ -L $item ]]; then
       line+=" link=$st[link]"
     elif [[ -f $item ]]; then
