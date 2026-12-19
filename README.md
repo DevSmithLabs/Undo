@@ -1,20 +1,14 @@
 <div align="center">
 
-<br>
-
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/undo-wordmark-light.svg">
-  <img src="assets/undo-wordmark-dark.svg" alt="Undo" width="380">
+  <source media="(prefers-color-scheme: light)" srcset="assets/undo-hero-light.svg">
+  <img src="assets/undo-hero-dark.svg" alt="Undo: the word shatters when rm -rf is typed, then undo puts it back together" width="400">
 </picture>
 
 <h3>Deleted the wrong folder? Type <code>undo</code>.</h3>
 
 <p>Undo brings back files lost to a bad <code>rm</code>, <code>mv</code> or <code>cp</code>.<br>
 No root access, and nothing running in the background.</p>
-
-<img src="assets/undo-demo.svg" alt="Animation: rm -rf thesis/ makes four files disappear, then undo brings them all back" width="860">
-
-<sub>An illustration of the planned behavior, not a recording.</sub>
 
 **[How it works](#how-it-works)** &nbsp;&nbsp;&nbsp; **[Safety rules](#safety-rules)** &nbsp;&nbsp;&nbsp; **[Comparison](#comparison)** &nbsp;&nbsp;&nbsp; **[Roadmap](#roadmap)**
 
