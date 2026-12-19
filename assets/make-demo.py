@@ -147,7 +147,10 @@ def shards(arts):
                     f'height="{PX}.3" fill="{row[x]}" style="animation-delay:{delay:.2f}s"/>'
                 )
                 x += w
-    return '<g class="bits">' + "".join(out) + "</g>"
+    # Loose pixels show faint seams, so cover them until they start to fall.
+    frames("whole", (GONE, "opacity:1"), (GONE + 0.01, "opacity:0"), (LOOP - 0.02, "opacity:0"), (LOOP - 0.01, "opacity:1"))
+    whole = "".join(f'<use href="#p{n}" x="{x}" y="{y}"/>' for n, (x, y) in enumerate(HOME))
+    return f'<g class="bits">{"".join(out)}</g><g class="whole">{whole}</g>'
 
 
 def travellers(colours):
