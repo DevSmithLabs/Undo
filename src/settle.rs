@@ -18,6 +18,8 @@ use crate::store::Store;
 /// Records how a command ended. Returns false if nothing was deleted, in which
 /// case the action is removed.
 pub fn finish(store: &Store, id: &str, exit_code: i32) -> Result<bool> {
+    let _store = store.share()?;
+    let _action = store.lock_action(id)?;
     let mut manifest = store.load(id)?;
     if manifest.state == State::Done {
         return Ok(true);

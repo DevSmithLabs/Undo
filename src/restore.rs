@@ -39,6 +39,8 @@ pub enum Outcome {
 /// If some entries fail, the action stays open. Running this again retries
 /// only those.
 pub fn restore(store: &Store, id: &str) -> Result<Vec<Outcome>> {
+    let _store = store.share()?;
+    let _action = store.lock_action(id)?;
     let mut manifest = store.load(id)?;
     if manifest.state == State::Undone {
         return Err(Error::AlreadyUndone(id.to_owned()));

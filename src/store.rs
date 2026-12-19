@@ -9,7 +9,7 @@
 //! last. If we are killed halfway through saving, what is left behind is
 //! ignored rather than mistaken for a complete copy.
 
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -21,6 +21,14 @@ use crate::error::{Context, Error, Result};
 use crate::manifest::{Manifest, VERSION};
 
 const MANIFEST: &str = "manifest.json";
+
+/// Held for as long as this value lives. The system also lets go of it if we
+/// are killed, so a crash can never leave the store locked.
+#[derive(Debug)]
+#[must_use = "the lock is released as soon as this is dropped"]
+pub struct Lock {
+    _file: File,
+}
 
 #[derive(Debug)]
 pub struct Store {
@@ -78,6 +86,46 @@ impl Store {
         self.actions.join(id)
     }
 
+    /// Taken by everything that saves or restores. Many can hold it at once,
+    /// but cleanup cannot start until all of them are done.
+    pub fn share(&self) -> Result<Lock> {
+        let file = self.open_for_lock(&self.actions)?;
+        // Some network disks have no locks. Saving matters more than cleanup,
+        // so carry on. `try_own` fails there, so nothing is ever cleaned up
+        // underneath us.
+        let _ = file.lock_shared();
+        Ok(Lock { _file: file })
+    }
+
+    /// Taken by cleanup. Returns `None` at once if the store is in use, rather
+    /// than making someone's terminal wait.
+    pub fn try_own(&self) -> Result<Option<Lock>> {
+        let file = self.open_for_lock(&self.actions)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Lock { _file: file })),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e).context(|| "lock the store".to_owned()),
+        }
+    }
+
+    /// Stops two terminals from finishing or undoing the same action at once.
+    /// Load the manifest after taking this, not before.
+    pub(crate) fn lock_action(&self, id: &str) -> Result<Lock> {
+        check_id(id)?;
+        let file = match File::open(self.action_dir(id)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(Error::NoSuchAction(id.to_owned()));
+            }
+            other => other.context(|| format!("open action {id}"))?,
+        };
+        let _ = file.lock();
+        Ok(Lock { _file: file })
+    }
+
+    fn open_for_lock(&self, path: &Path) -> Result<File> {
+        File::open(path).context(|| format!("open {}", path.display()))
+    }
+
     /// Reserves a new, empty action folder and returns its ID.
     pub(crate) fn reserve(&self, mut time: SystemTime) -> Result<String> {
         loop {
@@ -123,11 +171,7 @@ impl Store {
     }
 
     pub fn load(&self, id: &str) -> Result<Manifest> {
-        // IDs reach us from the command line. Anything but digits and dashes
-        // could point outside the store, such as "../../somewhere".
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
-            return Err(Error::NoSuchAction(id.to_owned()));
-        }
+        check_id(id)?;
         let bytes = match fs::read(self.action_dir(id).join(MANIFEST)) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -152,20 +196,30 @@ impl Store {
     /// Removes an action and its copies. The manifest goes first, so being
     /// killed halfway never leaves a record of copies that are gone.
     pub fn remove(&self, id: &str) -> Result<()> {
-        let dir = self.action_dir(&self.load(id)?.id);
-        fs::remove_file(dir.join(MANIFEST))
+        check_id(id)?;
+        let dir = self.action_dir(id);
+        // This also accepts a missing manifest, so it can clear half-saved ones.
+        remove_tree(&dir.join(MANIFEST))
             .and_then(|()| remove_tree(&dir))
             .context(|| format!("remove action {id}"))
     }
 
     /// IDs of complete actions, newest first. Half-saved ones are left out.
     pub fn ids(&self) -> Result<Vec<String>> {
+        let mut ids = self.all_ids()?;
+        ids.retain(|id| self.action_dir(id).join(MANIFEST).is_file());
+        Ok(ids)
+    }
+
+    /// Every action folder, half-saved ones included, newest first. Anything
+    /// whose name is not an ID is not ours and is never listed.
+    pub(crate) fn all_ids(&self) -> Result<Vec<String>> {
         let doing = || "list saved actions".to_owned();
         let mut ids = Vec::new();
         for item in fs::read_dir(&self.actions).context(doing)? {
             let item = item.context(doing)?;
             if let Ok(name) = item.file_name().into_string()
-                && item.path().join(MANIFEST).is_file()
+                && check_id(&name).is_ok()
             {
                 ids.push(name);
             }
@@ -173,4 +227,13 @@ impl Store {
         ids.sort_unstable_by(|a, b| b.cmp(a));
         Ok(ids)
     }
+}
+
+/// IDs reach us from the command line. Anything but digits and dashes could
+/// point outside the store, such as "../../somewhere".
+fn check_id(id: &str) -> Result<()> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+        return Err(Error::NoSuchAction(id.to_owned()));
+    }
+    Ok(())
 }

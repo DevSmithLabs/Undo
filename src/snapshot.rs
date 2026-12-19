@@ -37,6 +37,7 @@ pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<M
         return Ok(None);
     }
 
+    let _store = store.share()?;
     let now = SystemTime::now();
     let id = store.reserve(now)?;
     let dir = store.action_dir(&id);
