@@ -13,7 +13,7 @@ Your teammate's role: [genius-mu.md](genius-mu.md)
 
 ## Your tasks
 
-- [ ] (a) Rust project skeleton
+- [x] (a) Rust project skeleton
 - [ ] (a) Snapshot store, `manifest.json` and restore, with tests
 - [ ] (b) `snap rm`, `finish` and `undo`
 - [ ] (c) `snap mv` and `snap cp`, including files they overwrite
