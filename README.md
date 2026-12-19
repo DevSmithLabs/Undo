@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.png" alt="DevSmithLabs logo" width="132">
+<img src="assets/undo-logo.svg" alt="Undo logo" width="132">
 
 # Undo
 
@@ -112,5 +112,6 @@ We tested two of the closest alternatives. The results, including where they bea
 ---
 
 <div align="center">
+<a href="https://github.com/DevSmithLabs"><img src="assets/logo.png" alt="DevSmithLabs logo" width="72"></a><br>
 <sub>Built by <a href="https://github.com/DevSmithLabs">DevSmithLabs</a>: <a href="https://github.com/mannietech15">mannietech15</a> and <a href="https://github.com/Genius-mu">Genius-mu</a></sub>
 </div>
