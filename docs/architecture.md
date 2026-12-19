@@ -4,7 +4,7 @@ This is for anyone who wants to change the Rust code or check that it is safe. T
 
 ## The idea
 
-Undo has no background program. A zsh function wraps `rm`, `mv` and `cp`, and calls the engine just before and just after the real command.
+Putback has no background program. A zsh function wraps `rm`, `mv` and `cp`, and calls the engine just before and just after the real command.
 
 ```mermaid
 sequenceDiagram
@@ -17,7 +17,7 @@ sequenceDiagram
     Hook->>Hook: run the real rm
     Hook->>Engine: finish ID, exit code
     Engine->>Store: keep only what was really lost
-    Note over Hook,Store: later, the user types undo
+    Note over Hook,Store: later, the user types putback
     Engine->>Store: read the latest action
     Engine->>Engine: put the files back
 ```
@@ -28,7 +28,7 @@ An **action** is one command we saved files for. It is a folder with a record, `
 
 Every change must keep these true:
 
-1. **Undo never overwrites or deletes the user's files.** If something is in the way, the old file goes beside it.
+1. **Putback never overwrites or deletes the user's files.** If something is in the way, the old file goes beside it.
 2. **A half-finished save never looks complete.** The record is written last, and a folder without one is ignored.
 3. **The user is told before the command runs** if something could not be saved.
 4. **The real command always runs,** even if the engine fails. The hook takes care of this one.
@@ -76,7 +76,7 @@ What the user typed is not always what happened. They may answer "no" to `rm -i`
 
 Copies of files that were not lost are removed. If nothing was lost, so is the whole action.
 
-If `finish` never ran, `undo` does this check itself.
+If `finish` never ran, `putback` does this check itself.
 
 ## 3. Undo: restore
 
@@ -96,11 +96,11 @@ An overwritten file needs more care, because the new version is in its place:
 3. Check again, in case a program wrote to it at the last moment. If so, swap back.
 4. Move the replaced version into the store. If it is on another disk, leave it beside the file as `name.replaced-<id>`.
 
-If one entry fails, the action stays open, and running `undo` again retries only that entry.
+If one entry fails, the action stays open, and running `putback` again retries only that entry.
 
 ## Cleanup
 
-`finish` starts a cleanup at most once an hour, or straight after an action of 256 MiB or more. `undo gc` does the same on request.
+`finish` starts a cleanup at most once an hour, or straight after an action of 256 MiB or more. `putback gc` does the same on request.
 
 - Actions older than 7 days are removed.
 - If the rest is over 5 GiB, actions that were already undone go first, then the oldest.
@@ -131,7 +131,7 @@ If one entry fails, the action stays open, and running `undo` again retries only
 The random tests use the same commands every time, so a failure can be repeated. To try new ones, pick any number:
 
 ```sh
-UNDO_TEST_SEED=12345 cargo test --test mv_cp
+PUTBACK_TEST_SEED=12345 cargo test --test mv_cp
 ```
 
 Do this after changing `plan.rs`, `settle.rs` or `restore.rs`. It has found most of the bugs in `mv` and `cp`.

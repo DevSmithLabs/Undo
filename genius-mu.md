@@ -6,7 +6,7 @@ Your teammate's role: [mannietech.md](mannietech.md)
 
 ## What we are building
 
-A tool that brings files back after a bad `rm`, `mv` or `cp`. The user types `undo` and the files return. It should work on Linux and macOS, with no root access and nothing running in the background.
+A tool that brings files back after a bad `rm`, `mv` or `cp`. The user types `putback` and the files return. It should work on Linux and macOS, with no root access and nothing running in the background.
 
 Read these first:
 
@@ -27,7 +27,7 @@ None of these need the engine to be finished.
 - [x] (a) CI on Linux and macOS, with real zsh tests
 - [x] (b) zsh hook for `rm`
 - [x] (c) zsh hooks for `mv` and `cp`
-- [ ] (d) `undo list` and `undo show <id>`, which read `manifest.json`
+- [ ] (d) `putback list` and `putback show <id>`, which read `manifest.json`
 - [ ] (d) `--help` text and clear error messages
 - [ ] (e) Installer and uninstaller
 - [ ] (e) MIT license, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue and PR templates
@@ -40,10 +40,10 @@ This is the shape to aim for, not tested code:
 ```zsh
 rm() {
   local id code
-  id=$(<name> snap rm -- "$@" </dev/null)
+  id=$(putback snap rm -- "$@" </dev/null)
   command rm "$@"
   code=$?
-  [[ -n $id ]] && <name> finish "$id" "$code"
+  [[ -n $id ]] && putback finish "$id" "$code"
   return $code
 }
 ```

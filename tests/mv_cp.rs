@@ -44,8 +44,8 @@ fn files(root: &Path) -> Files {
     found
 }
 
-/// Runs `setup` unprotected, then `command` and `undo`, and checks that
-/// everything is back. Returns what `undo` printed.
+/// Runs `setup` unprotected, then `command` and `putback`, and checks that
+/// everything is back. Returns what `putback` printed.
 fn reversed(setup: &str, command: &str) -> String {
     let home = Home::new();
     let set_up = home.command("sh").args(["-c", setup]).output().unwrap();
@@ -53,7 +53,7 @@ fn reversed(setup: &str, command: &str) -> String {
     let before = files(&home.work());
     let ran = home.shell(command);
     assert!(ran.status.success(), "{command}: {}", stderr(&ran));
-    let undone = home.shell("undo");
+    let undone = home.shell("putback");
     assert_back(&home, &before, command);
     assert_eq!(stderr(&undone), "", "{command}");
     stdout(&undone)
@@ -149,7 +149,7 @@ fn mv_with_gnu_options() {
 #[test]
 fn mv_undo_keeps_edits_made_since() {
     let home = Home::new();
-    home.shell("echo A > a; echo B > b; mv a b; echo more >> b; undo");
+    home.shell("echo A > a; echo B > b; mv a b; echo more >> b; putback");
     assert_eq!(cat(&home, "a"), "A\nmore\n");
     assert_eq!(cat(&home, "b"), "B\n");
 }
@@ -157,7 +157,7 @@ fn mv_undo_keeps_edits_made_since() {
 #[test]
 fn mv_undo_never_overwrites_a_newer_file() {
     let home = Home::new();
-    let out = home.shell("echo A > a; mv a b; echo new > a; undo; cat a.restored-*");
+    let out = home.shell("echo A > a; mv a b; echo new > a; putback; cat a.restored-*");
     assert_eq!(cat(&home, "a"), "new\n");
     assert!(stdout(&out).ends_with("\nA\n"), "{out:?}");
 }
@@ -165,7 +165,7 @@ fn mv_undo_never_overwrites_a_newer_file() {
 #[test]
 fn a_moved_file_that_is_gone_does_not_block_older_actions() {
     let home = Home::new();
-    let out = home.shell("echo X > x; rm x; echo A > a; mv a b; command rm b; undo; undo");
+    let out = home.shell("echo X > x; rm x; echo A > a; mv a b; command rm b; putback; putback");
     assert!(stderr(&out).contains("it is no longer at"), "{out:?}");
     assert_eq!(cat(&home, "x"), "X\n");
 }
@@ -173,7 +173,7 @@ fn a_moved_file_that_is_gone_does_not_block_older_actions() {
 #[test]
 fn a_different_kind_of_file_is_not_moved_back() {
     let home = Home::new();
-    let out = home.shell("echo A > a; mv a b; command rm b; mkdir b; undo");
+    let out = home.shell("echo A > a; mv a b; command rm b; mkdir b; putback");
     assert!(stderr(&out).contains("something else is at"), "{out:?}");
     assert!(home.work().join("b").is_dir());
     assert!(!home.work().join("a").exists());
@@ -214,7 +214,7 @@ fn cp_of_folders() {
 #[test]
 fn a_copy_under_a_new_name_is_left_alone() {
     let home = Home::new();
-    let out = home.shell("echo A > a; cp a b; undo");
+    let out = home.shell("echo A > a; cp a b; putback");
     assert_eq!(stdout(&out), "Nothing to undo.\n");
     assert_eq!(cat(&home, "b"), "A\n");
     assert_eq!(home.actions(), 0);
@@ -223,7 +223,8 @@ fn a_copy_under_a_new_name_is_left_alone() {
 #[test]
 fn cp_undo_never_overwrites_a_newer_file() {
     let home = Home::new();
-    let out = home.shell("echo A > a; echo B > b; cp a b; echo edit >> b; undo; cat b.restored-*");
+    let out =
+        home.shell("echo A > a; echo B > b; cp a b; echo edit >> b; putback; cat b.restored-*");
     assert_eq!(cat(&home, "b"), "A\nedit\n");
     assert!(stdout(&out).ends_with("\nB\n"), "{out:?}");
 }
@@ -231,9 +232,9 @@ fn cp_undo_never_overwrites_a_newer_file() {
 #[test]
 fn what_cp_wrote_is_kept_in_the_store() {
     let home = Home::new();
-    home.shell("echo only copy > a; echo B > b; cp a b; command rm a; undo");
+    home.shell("echo only copy > a; echo B > b; cp a b; command rm a; putback");
     assert_eq!(cat(&home, "b"), "B\n");
-    let kept = home.shell("cat ../data/undo/actions/*/data/replaced-*");
+    let kept = home.shell("cat ../data/putback/actions/*/data/replaced-*");
     assert_eq!(stdout(&kept), "only copy\n");
 }
 
@@ -247,7 +248,7 @@ fn same_size_and_time_is_still_noticed() {
 #[test]
 fn overwriting_a_hard_linked_file_warns() {
     let home = Home::new();
-    let out = home.shell("echo A > a; echo B > b; ln b c; cp a b; undo");
+    let out = home.shell("echo A > a; echo B > b; ln b c; cp a b; putback");
     assert!(stderr(&out).contains("other names (hard links)"), "{out:?}");
     assert_eq!(cat(&home, "b"), "B\n");
 }
@@ -286,11 +287,11 @@ fn several_commands_undo_one_by_one() {
     home.shell("echo A > a; echo B > b; echo C > c");
     let before = files(&home.work());
     for chain in [
-        "mv a b; mv b c; undo; undo",
-        "cp a b; rm b; undo; undo",
-        "mv a b; rm b; undo; undo",
-        "cp a b; cp c b; mv b a; undo; undo; undo",
-        "cp a b; undo; cp c b; undo",
+        "mv a b; mv b c; putback; putback",
+        "cp a b; rm b; putback; putback",
+        "mv a b; rm b; putback; putback",
+        "cp a b; cp c b; mv b a; putback; putback; putback",
+        "cp a b; putback; cp c b; putback",
     ] {
         home.shell(chain);
         assert_back(&home, &before, chain);
@@ -303,10 +304,10 @@ fn an_interrupted_command_can_be_undone() {
     let home = Home::new();
     home.shell("echo A > a; echo B > b; echo C > c");
     // No `finish`, as after Ctrl+C.
-    home.shell("undo snap mv -- a b; command mv a b; undo");
+    home.shell("putback snap mv -- a b; command mv a b; putback");
     assert_eq!(cat(&home, "a"), "A\n");
     assert_eq!(cat(&home, "b"), "B\n");
-    let out = home.shell("undo snap cp -- a c; command cp a c; undo; cat c.restored-*");
+    let out = home.shell("putback snap cp -- a c; command cp a c; putback; cat c.restored-*");
     assert_eq!(cat(&home, "c"), "A\n");
     assert!(stdout(&out).ends_with("\nC\n"), "{out:?}");
 }
@@ -317,7 +318,7 @@ fn an_interrupted_command_can_be_undone() {
 #[test]
 fn between_two_disks() {
     let home = Home::new();
-    let far = PathBuf::from(format!("/dev/shm/undo-test-{}", std::process::id()));
+    let far = PathBuf::from(format!("/dev/shm/putback-test-{}", std::process::id()));
     let device = |p: &Path| fs::metadata(p).map(|m| m.dev()).ok();
     if device(Path::new("/dev/shm")) == device(&home.work()) {
         return;
@@ -329,7 +330,7 @@ fn between_two_disks() {
     home.shell("echo A > a; echo B > far/a; mkdir f; echo X > f/x");
     let before = files(&home.work());
 
-    let out = home.shell("mv a far; undo");
+    let out = home.shell("mv a far; putback");
     assert_eq!(cat(&home, "a"), "A\n");
     assert_eq!(cat(&home, "far/a"), "A\n");
     assert!(
@@ -338,11 +339,11 @@ fn between_two_disks() {
     );
     assert!(stdout(&out).contains("kept your newer"), "{out:?}");
 
-    home.shell("mv f far; undo");
+    home.shell("mv f far; putback");
     assert_back(&home, &before, "mv f far");
 
     // The store is on the other disk, so the replaced file stays nearby.
-    home.shell("echo B > far/a; cp a far; undo");
+    home.shell("echo B > far/a; cp a far; putback");
     assert_eq!(cat(&home, "far/a"), "B\n");
     let kept = home.shell("cat far/a.replaced-*");
     assert_eq!(stdout(&kept), "A\n");
@@ -453,9 +454,9 @@ fn random_command(random: &mut Random) -> String {
     line
 }
 
-/// Set `UNDO_TEST_SEED` to try commands that nobody has tried before.
+/// Set `PUTBACK_TEST_SEED` to try commands that nobody has tried before.
 fn first_seed() -> u64 {
-    std::env::var("UNDO_TEST_SEED").map_or(0, |s| s.parse().unwrap())
+    std::env::var("PUTBACK_TEST_SEED").map_or(0, |s| s.parse().unwrap())
 }
 
 fn random_commands(seeds: std::ops::Range<u64>) {
@@ -478,7 +479,7 @@ fn random_commands(seeds: std::ops::Range<u64>) {
         // Exactly the commands that lost something are recorded.
         assert!(recorded == 1 || !lost, "{what}: not recorded");
         changed += usize::from(lost);
-        let undone = home.shell("undo");
+        let undone = home.shell("putback");
         let what = format!("{what}\n{}{}", stdout(&undone), stderr(&undone));
         // `mv x/a a/b folder` can make a name mean something else halfway:
         // after `x/a` became `folder/a`, so did `folder/a/b`. Then a file may
@@ -531,7 +532,7 @@ fn random_chains_lose_no_contents() {
             });
         }
         home.shell(&lines.join("\n"));
-        home.shell(&vec!["undo"; lines.len()].join("\n"));
+        home.shell(&vec!["putback"; lines.len()].join("\n"));
         // One undo may have to wait for another, with its files in the store.
         let after = files(&home.0);
         for (path, file) in &before {

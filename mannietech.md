@@ -15,9 +15,9 @@ Your teammate's role: [genius-mu.md](genius-mu.md)
 
 - [x] (a) Rust project skeleton
 - [x] (a) Snapshot store, `manifest.json` and restore, with tests
-- [x] (b) `snap rm`, `finish` and `undo`
+- [x] (b) `snap rm`, `finish` and `putback`
 - [x] (c) `snap mv` and `snap cp`, including files they overwrite
-- [x] (d) `undo gc` (7 days by default, plus a total size cap) and `undo purge`
+- [x] (d) `putback gc` (7 days by default, plus a total size cap) and `putback purge`
 - [x] (e) `docs/architecture.md`
 
 ## Rules for the engine
@@ -34,17 +34,17 @@ Symlinks, permissions, hard links, empty folders, unusual file names, huge files
 
 ## Shared agreement
 
-Both halves depend on this section. Change it only in a pull request you both approve. `<name>` stands for the tool's name until we choose one.
+Both halves depend on this section. Change it only in a pull request you both approve.
 
 ### How the hook calls the engine
 
 | Step | Command | What it does |
 | --- | --- | --- |
-| 1. Before | `<name> snap rm -- <everything the user typed after rm>` | Saves the files and prints only the action ID to stdout. Prints nothing to stdout if nothing was saved. |
+| 1. Before | `putback snap rm -- <everything the user typed after rm>` | Saves the files and prints only the action ID to stdout. Prints nothing to stdout if nothing was saved. |
 | 2. Run | `command rm ...` | The real command. It always runs, even if step 1 failed. |
-| 3. After | `<name> finish <id> <exit code>` | Records what was really deleted. If nothing was, the action is removed. Skipped if there is no ID. |
+| 3. After | `putback finish <id> <exit code>` | Records what was really deleted. If nothing was, the action is removed. Skipped if there is no ID. |
 
-- `mv` and `cp` work the same way: `<name> snap mv -- ...` and `<name> snap cp -- ...`.
+- `mv` and `cp` work the same way: `putback snap mv -- ...` and `putback snap cp -- ...`.
 - The engine works out which arguments are flags and which are files.
 - Warnings go to stderr.
 - The user always gets the real command's exit code.
@@ -53,7 +53,7 @@ Both halves depend on this section. Change it only in a pull request you both ap
 ### What an action looks like on disk
 
 ```text
-~/.local/share/<name>/actions/<id>/
+~/.local/share/putback/actions/<id>/
     manifest.json
     data/0, data/1, ...
 ```
@@ -87,8 +87,8 @@ Both halves depend on this section. Change it only in a pull request you both ap
 - `change`: `deleted`, `overwritten`, `moved` or `created`
 - `kind`: `file`, `dir` or `symlink`
 - `moved` entries also have `moved_to`. `path` is where the item was before. Nothing is copied, so `saved_as` is `null`, and that is not a problem
-- `created` is not used yet. A `cp` to a new name loses nothing, so it is not recorded and `undo` will not delete the copy
-- `before` and `after` identify the version of a file just before and just after the command. `undo` puts an old file back in its place only if `after` still matches
+- `created` is not used yet. A `cp` to a new name loses nothing, so it is not recorded and `putback` will not delete the copy
+- `before` and `after` identify the version of a file just before and just after the command. `putback` puts an old file back in its place only if `after` still matches
 - `recheck` means the file was changed so recently that `finish` also compares contents
 - `replaced_size` (only after undo) is the size of `data/replaced-N`: what `cp` had written, kept in the store until cleanup
 - If only part of a folder was deleted, each missing piece gets its own entry, such as `data/0/chapter-1.md`

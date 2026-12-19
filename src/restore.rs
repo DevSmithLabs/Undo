@@ -298,7 +298,7 @@ fn move_back(manifest: &Manifest, index: usize) -> Outcome {
 }
 
 fn temp_name(parent: &Path, id: &str, index: usize) -> PathBuf {
-    parent.join(format!(".undo-{id}-{index}-{}.tmp", std::process::id()))
+    parent.join(format!(".putback-{id}-{index}-{}.tmp", std::process::id()))
 }
 
 /// Puts `temp` at `target` and what was there at `temp`, but only if that is
@@ -403,7 +403,7 @@ mod tests {
     /// The fallback rarely runs on a normal disk, so test it directly.
     #[test]
     fn fallback_moves_but_never_replaces() {
-        let dir = std::env::temp_dir().join(format!("undo-fallback-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("putback-fallback-{}", std::process::id()));
         fs::create_dir_all(dir.join("folder/inner")).expect("setup");
         fs::write(dir.join("new"), "new").expect("setup");
         fs::write(dir.join("taken"), "keep me").expect("setup");

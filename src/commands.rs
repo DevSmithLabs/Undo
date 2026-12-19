@@ -8,15 +8,15 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::SystemTime;
 
-use undo::args;
-use undo::cleanup::{self, Policy};
-use undo::copy::Limits;
-use undo::manifest::{Manifest, State};
-use undo::plan::{self, Plan};
-use undo::restore::{Outcome, restore};
-use undo::settle;
-use undo::snapshot::{Request, save};
-use undo::store::Store;
+use putback::args;
+use putback::cleanup::{self, Policy};
+use putback::copy::Limits;
+use putback::manifest::{Manifest, State};
+use putback::plan::{self, Plan};
+use putback::restore::{Outcome, restore};
+use putback::settle;
+use putback::snapshot::{Request, save};
+use putback::store::Store;
 
 use crate::cli::Program;
 
@@ -92,9 +92,9 @@ pub fn finish(id: &str, exit_code: i32) -> Result {
     let store = open_store()?;
     match settle::finish(&store, id, exit_code) {
         Ok(_) => {}
-        // Not a failure of ours: the user ran `undo purge` while the command
+        // Not a failure of ours: the user ran `putback purge` while the command
         // was still waiting, for example at an `rm -i` question.
-        Err(undo::error::Error::NoSuchAction(_)) => {
+        Err(putback::error::Error::NoSuchAction(_)) => {
             complain("the saved copies were removed meanwhile, so this can't be undone");
             return Ok(ExitCode::SUCCESS);
         }
@@ -159,7 +159,9 @@ pub fn undo() -> Result {
         }
         let outcomes = match restore(&store, &id) {
             // Another terminal got to it first.
-            Err(undo::error::Error::AlreadyUndone(_) | undo::error::Error::NoSuchAction(_)) => {
+            Err(
+                putback::error::Error::AlreadyUndone(_) | putback::error::Error::NoSuchAction(_),
+            ) => {
                 continue;
             }
             other => other?,
@@ -205,7 +207,7 @@ fn report(action: &Manifest, outcomes: &[Outcome]) -> ExitCode {
                 bad.push(format!("could not bring back {}: {why}", show(path)));
             }
             Outcome::Failed { path, why } => bad.push(format!(
-                "could not restore {}: {why}. The saved copy is safe; run undo again to retry",
+                "could not restore {}: {why}. The saved copy is safe; run putback again to retry",
                 show(path)
             )),
         }
@@ -231,7 +233,7 @@ fn report(action: &Manifest, outcomes: &[Outcome]) -> ExitCode {
     }
 }
 
-fn open_store() -> undo::error::Result<Store> {
+fn open_store() -> putback::error::Result<Store> {
     Store::open(&Store::default_root()?)
 }
 
