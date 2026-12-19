@@ -26,7 +26,7 @@ None of these need the engine to be finished.
 - [x] (a) README fixes
 - [x] (a) CI on Linux and macOS, with real zsh tests
 - [x] (b) zsh hook for `rm`
-- [ ] (c) zsh hooks for `mv` and `cp`
+- [x] (c) zsh hooks for `mv` and `cp`
 - [ ] (d) `undo list` and `undo show <id>`, which read `manifest.json`
 - [ ] (d) `--help` text and clear error messages
 - [ ] (e) Installer and uninstaller

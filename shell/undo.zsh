@@ -1,4 +1,4 @@
-# undo.zsh: the zsh hooks for Undo.
+# undo.zsh: the zsh hooks for Undo. They wrap rm, mv and cp.
 #
 # Load it from ~/.zshrc with:   source /path/to/undo.zsh
 # (The installer will add that line for you, after asking.)
@@ -25,7 +25,7 @@ _undo_warn() {
 }
 
 # _undo_run <command> <arguments...>
-# Shared by every hook. rm uses it now; mv and cp will reuse it.
+# Shared by every hook: rm, mv and cp.
 _undo_run() {
   # Use default zsh options inside this function only, whatever the user's
   # own settings are. By now zsh has already expanded *.txt and $VAR,
@@ -54,7 +54,7 @@ _undo_run() {
     _undo_warn "engine '$UNDO_BIN' not found, so '$cmd' is not protected in this shell."
   fi
 
-  # Step 2. `command` skips our function and any alias, so this runs the real rm.
+  # Step 2. `command` skips our function and any alias, so this runs the real rm, mv or cp.
   command "$cmd" "$@"
   code=$?
 
@@ -68,6 +68,8 @@ _undo_run() {
   return $code
 }
 
-# The `function name { }` form matters: if the user already has an alias
-# such as rm='rm -i', the `rm() { }` form would be broken by that alias.
+# The hooks. The `function name { }` form matters: if the user already has an
+# alias such as rm='rm -i', the `rm() { }` form would be broken by that alias.
 function rm { _undo_run rm "$@" }
+function mv { _undo_run mv "$@" }
+function cp { _undo_run cp "$@" }

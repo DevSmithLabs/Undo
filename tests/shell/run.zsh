@@ -12,7 +12,7 @@ emulate -L zsh
 ROOT=${0:A:h:h:h}
 HOOK=$ROOT/shell/undo.zsh
 FAKE=$ROOT/tests/shell/fake-engine
-chmod +x $FAKE
+[[ -x $FAKE ]] || chmod +x $FAKE
 
 integer passed=0 failed=0
 typeset -a failures
@@ -226,6 +226,110 @@ run 'rm a.txt'
 expect_exit 0
 expect_gone a.txt
 expect_stderr 'can still be undone'
+finish_test
+
+# ---------- mv and cp ----------
+
+begin "mv renames the file, and the engine is called before and after"
+print -r -- old >$T/work/a.txt
+run 'mv a.txt b.txt'
+expect_exit 0
+expect_gone a.txt
+expect_exists b.txt
+expect_logged 'arg=[mv]'
+expect_logged 'arg=[--]'
+expect_logged 'arg=[a.txt]'
+expect_logged 'arg=[b.txt]'
+expect_logged 'finish 20261219-143205-7f3a 0'
+expect_quiet
+finish_test
+
+begin "cp copies the file, and the engine is called before and after"
+print -r -- data >$T/work/a.txt
+run 'cp a.txt b.txt'
+expect_exit 0
+expect_exists a.txt
+expect_exists b.txt
+expect_logged 'arg=[cp]'
+expect_logged 'arg=[a.txt]'
+expect_logged 'arg=[b.txt]'
+expect_logged 'finish 20261219-143205-7f3a 0'
+expect_quiet
+finish_test
+
+begin "mv and cp pass awkward names exactly as typed"
+touch "$T/work/two  spaces" "$T/work/-dash"
+mkdir $T/work/into
+run 'mv -- "two  spaces" -dash into/; cp -- "into/two  spaces" "copy of it"'
+expect_exit 0
+expect_exists "into/two  spaces"
+expect_exists into/-dash
+expect_exists "copy of it"
+expect_logged 'arg=[two  spaces]'
+expect_logged 'arg=[-dash]'
+expect_logged 'arg=[into/]'
+expect_logged 'arg=[into/two  spaces]'
+expect_logged 'arg=[copy of it]'
+finish_test
+
+begin "mv -i answered 'no' keeps the old file, and the engine never reads the answer"
+print -r -- mine >$T/work/a.txt
+print -r -- theirs >$T/work/b.txt
+print n >$T/answer
+STDIN=$T/answer
+run 'mv -i a.txt b.txt'
+expect_exists a.txt
+[[ $(<$T/work/b.txt) == theirs ]] || fail "b.txt should not have been replaced"
+expect_not_logged 'stdin-had-data'
+finish_test
+
+begin "cp -i answered 'no' keeps the old file, and the engine never reads the answer"
+print -r -- mine >$T/work/a.txt
+print -r -- theirs >$T/work/b.txt
+print n >$T/answer
+STDIN=$T/answer
+run 'cp -i a.txt b.txt'
+[[ $(<$T/work/b.txt) == theirs ]] || fail "b.txt should not have been replaced"
+expect_not_logged 'stdin-had-data'
+finish_test
+
+begin "mv and cp keep their own exit codes (missing file gives 1)"
+run 'mv missing.txt x; print "mv=$?"; cp missing.txt y; print "cp=$?"'
+grep -qx 'mv=1' $T/out || fail "mv should return 1, got: $(<$T/out)"
+grep -qx 'cp=1' $T/out || fail "cp should return 1, got: $(<$T/out)"
+expect_logged 'finish 20261219-143205-7f3a 1'
+finish_test
+
+begin "mv and cp aliases defined before the hook loads still work"
+print -r -- one >$T/work/a.txt
+BEFORE="alias mv='mv -v'; alias cp='cp -v'"
+run 'cp a.txt b.txt; mv b.txt c.txt'
+expect_exit 0
+expect_exists c.txt
+expect_logged 'arg=[-v]'
+grep -q 'c.txt' $T/out || fail "the -v from the aliases should print what moved"
+finish_test
+
+begin "engine missing: rm, mv and cp all still work, with one warning in total"
+touch $T/work/{a,b,c}
+ENGINE=/nonexistent/undo
+run 'mv a a2; cp b b2; rm c'
+expect_exit 0
+expect_exists a2
+expect_exists b2
+expect_gone c
+expect_warnings 1
+finish_test
+
+begin "engine fails: mv and cp still run, with warnings, and finish is skipped"
+touch $T/work/{a,b}
+MODE=fail
+run 'mv a a2; cp b b2'
+expect_exit 0
+expect_exists a2
+expect_exists b2
+expect_warnings 2
+expect_not_logged 'finish'
 finish_test
 
 # ---------- Ctrl+C ----------
