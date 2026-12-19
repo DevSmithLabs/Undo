@@ -3,11 +3,13 @@
 use std::error::Error;
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::io::Write as _;
+use std::io::{IsTerminal as _, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::SystemTime;
 
 use undo::args;
+use undo::cleanup::{self, Policy};
 use undo::copy::Limits;
 use undo::manifest::{Manifest, State};
 use undo::restore::{Outcome, restore};
@@ -19,6 +21,8 @@ type Result = std::result::Result<ExitCode, Box<dyn Error>>;
 
 /// Deleting a thousand files should not print a thousand lines.
 const MAX_LINES: usize = 10;
+
+const BUSY: &str = "another terminal is saving or restoring files. Try again in a moment";
 
 /// Called by the hook before `rm` runs. Prints only the action ID to stdout.
 pub fn snap_rm(typed: &[OsString]) -> Result {
@@ -65,7 +69,56 @@ pub fn snap_rm(typed: &[OsString]) -> Result {
 
 /// Called by the hook after the command ended.
 pub fn finish(id: &str, exit_code: i32) -> Result {
-    settle::finish(&open_store()?, id, exit_code)?;
+    let store = open_store()?;
+    match settle::finish(&store, id, exit_code) {
+        Ok(_) => {}
+        // Not a failure of ours: the user ran `undo purge` while the command
+        // was still waiting, for example at an `rm -i` question.
+        Err(undo::error::Error::NoSuchAction(_)) => {
+            complain("the saved copies were removed meanwhile, so this can't be undone");
+            return Ok(ExitCode::SUCCESS);
+        }
+        Err(error) => return Err(error.into()),
+    }
+    // The command is done and recorded. Failing to tidy up must not look like
+    // failing to protect the user, so leave it for next time.
+    let _ = cleanup::automatic(&store, id, Policy::default(), SystemTime::now());
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn gc() -> Result {
+    let store = open_store()?;
+    let Some(done) = cleanup::gc(&store, Policy::default(), SystemTime::now())? else {
+        return Err(BUSY.into());
+    };
+    println!("Removed {}. Kept {}.", done.removed, done.kept);
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn purge(yes: bool) -> Result {
+    let store = open_store()?;
+    let all = cleanup::total(&store)?;
+    if all.actions == 0 {
+        println!("Nothing to remove.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !yes {
+        if !std::io::stdin().is_terminal() {
+            return Err("purge removes every saved copy for good. Add --yes to confirm".into());
+        }
+        print!("Remove {all}? This can't be undone. [y/N] ");
+        std::io::stdout().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+            println!("Nothing was removed.");
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
+    let Some(removed) = cleanup::purge(&store)? else {
+        return Err(BUSY.into());
+    };
+    println!("Removed {removed}.");
     Ok(ExitCode::SUCCESS)
 }
 
@@ -84,7 +137,13 @@ pub fn undo() -> Result {
         if action.state == State::Undone {
             continue;
         }
-        let outcomes = restore(&store, &id)?;
+        let outcomes = match restore(&store, &id) {
+            // Another terminal got to it first.
+            Err(undo::error::Error::AlreadyUndone(_) | undo::error::Error::NoSuchAction(_)) => {
+                continue;
+            }
+            other => other?,
+        };
         // Nothing was missing, for example after Ctrl+C at the first question.
         if outcomes.is_empty() {
             continue;

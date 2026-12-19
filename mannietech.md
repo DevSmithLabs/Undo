@@ -17,7 +17,7 @@ Your teammate's role: [genius-mu.md](genius-mu.md)
 - [x] (a) Snapshot store, `manifest.json` and restore, with tests
 - [x] (b) `snap rm`, `finish` and `undo`
 - [ ] (c) `snap mv` and `snap cp`, including files they overwrite
-- [ ] (d) `undo gc` (7 days by default, plus a total size cap) and `undo purge`
+- [x] (d) `undo gc` (7 days by default, plus a total size cap) and `undo purge`
 - [ ] (e) `docs/architecture.md`
 
 ## Rules for the engine

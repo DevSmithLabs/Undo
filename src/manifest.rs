@@ -22,6 +22,14 @@ pub struct Manifest {
     pub entries: Vec<Entry>,
 }
 
+impl Manifest {
+    /// Bytes still held in the store for this action.
+    pub fn stored_bytes(&self) -> u64 {
+        let held = self.entries.iter().filter(|e| e.saved_as.is_some());
+        held.map(|e| e.size).sum()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {

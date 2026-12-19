@@ -3,6 +3,7 @@
 //! Start with [`snapshot::save`] and [`restore::restore`].
 
 pub mod args;
+pub mod cleanup;
 pub mod clock;
 pub mod copy;
 pub mod error;

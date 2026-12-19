@@ -15,13 +15,13 @@ fn main() -> ExitCode {
             args,
         }) => commands::snap_rm(&args),
         Some(Command::Finish { id, exit_code }) => commands::finish(&id, exit_code),
+        Some(Command::Gc) => commands::gc(),
+        Some(Command::Purge { yes }) => commands::purge(yes),
         // Commands fail until they are really built. A tool people trust with
         // their files must never claim to have done something it did not do.
         Some(Command::Snap { .. }) => not_built("saving files for mv and cp"),
         Some(Command::List) => not_built("list"),
         Some(Command::Show { .. }) => not_built("show"),
-        Some(Command::Gc) => not_built("gc"),
-        Some(Command::Purge) => not_built("purge"),
     };
     match result {
         Ok(code) => code,

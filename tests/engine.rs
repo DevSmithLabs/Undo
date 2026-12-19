@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use undo::cleanup::{self, Policy};
 use undo::copy::{Limits, remove_tree};
 use undo::error::Error;
 use undo::manifest::{Change, Manifest, State};
@@ -971,4 +972,212 @@ fn a_saved_path_may_not_pass_through_a_symlink() {
     s.store.write(&action).unwrap();
     let outcomes = restore(&s.store, &action.id).unwrap();
     assert!(matches!(&outcomes[0], Outcome::Failed { why, .. } if why.contains("outside")));
+}
+
+// ---- Cleanup
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Keeps at most this many bytes, whatever the age.
+fn at_most(bytes: u64) -> Policy {
+    Policy {
+        max_total_bytes: bytes,
+        ..Policy::default()
+    }
+}
+
+impl Sandbox {
+    /// Deletes a new file the way a finished `rm` does, and returns the ID.
+    fn rm_new(&self, name: &str, size: usize) -> String {
+        let file = self.write(name, &"x".repeat(size));
+        let action = self.save(&[name]);
+        fs::remove_file(file).unwrap();
+        finish(&self.store, &action.id, 0).unwrap();
+        action.id
+    }
+
+    fn gc(&self, policy: Policy, now: SystemTime) -> cleanup::Report {
+        cleanup::gc(&self.store, policy, now).unwrap().unwrap()
+    }
+}
+
+#[test]
+fn old_actions_go_after_a_week_and_not_before() {
+    let s = Sandbox::new();
+    let id = s.rm_new("f", 100);
+    let now = SystemTime::now();
+    let report = s.gc(Policy::default(), now + 7 * DAY - Duration::from_secs(60));
+    assert_eq!((report.removed.actions, report.kept.actions), (0, 1));
+    let report = s.gc(Policy::default(), now + 7 * DAY + Duration::from_secs(60));
+    assert_eq!((report.removed.actions, report.removed.bytes), (1, 100));
+    assert!(!s.store.action_dir(&id).exists());
+}
+
+#[test]
+fn too_much_removes_undone_first_then_oldest_and_never_the_latest() {
+    let s = Sandbox::copying();
+    let a = s.rm_new("a", 100);
+    let b = s.rm_new("b", 100);
+    let undone = s.rm_new("c", 100);
+    // As if saved on another disk: undone, but our copy is still there.
+    let mut action = s.store.load(&undone).unwrap();
+    action.state = State::Undone;
+    s.store.write(&action).unwrap();
+    let latest = s.rm_new("d", 1000);
+
+    let now = SystemTime::now();
+    let left = || s.store.ids().unwrap();
+    s.gc(at_most(1300), now);
+    assert_eq!(left().len(), 4, "exactly at the limit is fine");
+    s.gc(at_most(1299), now);
+    assert_eq!(left(), [latest.clone(), b.clone(), a]);
+    s.gc(at_most(1199), now);
+    assert_eq!(left(), [latest.clone(), b]);
+    let report = s.gc(at_most(0), now);
+    assert_eq!(left(), std::slice::from_ref(&latest));
+    assert_eq!((report.kept.actions, report.kept.bytes), (1, 1000));
+    restore(&s.store, &latest).unwrap();
+    assert_eq!(read(&s.path("d")).len(), 1000);
+}
+
+#[test]
+fn a_command_that_may_still_be_running_keeps_its_copies() {
+    let s = Sandbox::new();
+    s.write("waiting", &"x".repeat(1000));
+    let running = s.save(&["waiting"]).id;
+    s.rm_new("later", 10);
+    let now = SystemTime::now();
+    s.gc(at_most(0), now);
+    assert!(s.store.ids().unwrap().contains(&running));
+    s.gc(at_most(0), now + 2 * DAY);
+    assert!(!s.store.ids().unwrap().contains(&running));
+}
+
+#[test]
+fn leftovers_go_but_files_that_are_not_ours_stay() {
+    let s = Sandbox::new();
+    let dir = s.store.actions_dir().to_owned();
+    let half = dir.join("20200101-000000-000000");
+    let recent_half = dir.join(undo::clock::action_id(SystemTime::now()));
+    for half in [&half, &recent_half] {
+        fs::create_dir_all(half.join("data/0")).unwrap();
+        // Saved copies can be read-only.
+        fs::set_permissions(half.join("data/0"), Permissions::from_mode(0o500)).unwrap();
+    }
+    fs::create_dir(dir.join("my-notes")).unwrap();
+    fs::write(dir.join("README"), "not an action").unwrap();
+    symlink("/", dir.join("link")).unwrap();
+    s.gc(Policy::default(), SystemTime::now());
+    assert!(!half.exists() && !recent_half.exists());
+    s.rm_new("f", 1);
+    cleanup::purge(&s.store).unwrap().unwrap();
+    assert!(s.store.ids().unwrap().is_empty());
+    assert!(dir.join("my-notes").exists() && dir.join("README").exists());
+    assert!(fs::symlink_metadata(dir.join("link")).is_ok());
+}
+
+#[test]
+fn cleanup_does_not_touch_files_outside_the_store() {
+    let s = Sandbox::new();
+    s.write("precious", "safe");
+    s.write("d/f", "x");
+    symlink(s.path("precious"), s.path("d/link")).unwrap();
+    symlink(&s.work, s.path("d/folder-link")).unwrap();
+    s.save(&["d"]);
+    cleanup::purge(&s.store).unwrap().unwrap();
+    assert_eq!(read(&s.path("precious")), "safe");
+    assert_eq!(read(&s.path("d/f")), "x");
+}
+
+#[test]
+fn cleanup_waits_for_nobody_and_nobody_is_cleaned_up_while_busy() {
+    let s = Sandbox::new();
+    s.rm_new("f", 1);
+    let busy = s.store.share().unwrap();
+    assert!(cleanup::purge(&s.store).unwrap().is_none());
+    let later = SystemTime::now() + 30 * DAY;
+    assert!(
+        cleanup::gc(&s.store, Policy::default(), later)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(s.store.ids().unwrap().len(), 1);
+    drop(busy);
+    assert!(cleanup::purge(&s.store).unwrap().is_some());
+}
+
+/// Several terminals delete and undo while cleanup keeps removing all it may.
+#[test]
+fn constant_cleanup_never_breaks_a_running_save_or_restore() {
+    let s = Sandbox::new();
+    let stop = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let workers: Vec<_> = (0..3)
+            .map(|worker| {
+                let s = &s;
+                scope.spawn(move || {
+                    for n in 0..60 {
+                        let name = format!("{worker}/{n}");
+                        let file = s.write(&name, &name);
+                        let id = s.save(&[&name]).id;
+                        fs::remove_file(&file).unwrap();
+                        // Not finished, so cleanup must leave it alone.
+                        let outcomes = restore(&s.store, &id).unwrap();
+                        assert_eq!(outcomes, [Outcome::Restored(file.clone())]);
+                        assert_eq!(read(&file), name);
+                    }
+                })
+            })
+            .collect();
+        let cleaner = scope.spawn(|| {
+            let mut ran = 0;
+            while !stop.load(Ordering::Relaxed) {
+                let done = cleanup::gc(&s.store, at_most(0), SystemTime::now()).unwrap();
+                ran += usize::from(done.is_some());
+            }
+            ran
+        });
+        let results: Vec<_> = workers.into_iter().map(|w| w.join()).collect();
+        stop.store(true, Ordering::Relaxed);
+        assert!(cleaner.join().unwrap() > 0, "cleanup never got a turn");
+        assert!(results.iter().all(Result::is_ok));
+    });
+}
+
+#[test]
+fn two_terminals_undoing_the_same_action_restore_it_once() {
+    for _ in 0..50 {
+        let s = Sandbox::new();
+        let id = s.rm_new("f", 5);
+        let results = thread::scope(|scope| {
+            let both = [(); 2].map(|()| scope.spawn(|| restore(&s.store, &id)));
+            both.map(|t| t.join().unwrap())
+        });
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert_eq!(fs::read_dir(&s.work).unwrap().count(), 1);
+        assert_eq!(read(&s.path("f")), "xxxxx");
+    }
+}
+
+#[test]
+fn automatic_cleanup_runs_hourly_or_after_something_big() {
+    let s = Sandbox::new();
+    let policy = Policy {
+        big_action_bytes: 1000,
+        ..at_most(0)
+    };
+    let now = SystemTime::now();
+    let count = || s.store.ids().unwrap().len();
+    let run = |id: &str, now| cleanup::automatic(&s.store, id, policy, now).unwrap();
+
+    s.rm_new("a", 10);
+    run(&s.rm_new("b", 10), now);
+    assert_eq!(count(), 1, "the first time, it runs");
+    let small = s.rm_new("c", 10);
+    run(&small, now + Duration::from_secs(60));
+    assert_eq!(count(), 2, "a minute later, it does not");
+    run(&small, now + Duration::from_secs(3601));
+    assert_eq!(count(), 1, "an hour later, it does");
+    run(&s.rm_new("d", 1000), now + Duration::from_secs(3700));
+    assert_eq!(count(), 1, "something big does not wait");
 }

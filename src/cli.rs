@@ -23,10 +23,14 @@ pub enum Command {
         /// The action's ID, as printed by `list`
         id: String,
     },
-    /// Remove old saved copies
+    /// Remove old saved copies (this also happens by itself)
     Gc,
-    /// Remove every saved copy
-    Purge,
+    /// Remove every saved copy, after asking
+    Purge {
+        /// Do not ask first
+        #[arg(short, long)]
+        yes: bool,
+    },
 
     /// Save the files a command is about to change (called by the shell hook)
     #[command(hide = true)]

@@ -59,7 +59,8 @@ impl Home {
     }
 
     fn actions(&self) -> usize {
-        fs::read_dir(self.0.join("data/undo/actions")).map_or(0, Iterator::count)
+        let items = fs::read_dir(self.0.join("data/undo/actions"));
+        items.map_or(0, |all| all.flatten().filter(|i| i.path().is_dir()).count())
     }
 }
 
@@ -257,11 +258,9 @@ fn help_lists_user_commands_and_hides_hook_commands() {
 #[test]
 fn unfinished_commands_fail_and_say_so() {
     let home = Home::new();
-    let cases: [&[&str]; 6] = [
+    let cases: [&[&str]; 4] = [
         &["list"],
         &["show", "some-id"],
-        &["gc"],
-        &["purge"],
         &["snap", "mv", "--", "a", "b"],
         &["snap", "cp", "--", "a", "b"],
     ];
@@ -271,4 +270,78 @@ fn unfinished_commands_fail_and_say_so() {
         assert!(stderr(&out).contains("not built yet"), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?} printed to stdout");
     }
+}
+
+// ---- Cleanup
+
+#[test]
+fn gc_keeps_recent_actions_and_says_so() {
+    let home = Home::new();
+    home.shell("echo A > a; rm a");
+    let out = home.shell("undo gc; undo; cat a");
+    let text = stdout(&out);
+    let expected = "Removed 0 saved actions (0 bytes). Kept 1 saved action (2 bytes).\n";
+    assert!(text.starts_with(expected), "{text}");
+    assert!(text.ends_with("A\n"), "{text}");
+}
+
+#[test]
+fn purge_never_removes_anything_without_a_yes() {
+    let home = Home::new();
+    home.shell("echo A > a; rm a");
+    let out = home.shell("undo purge </dev/null");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("--yes"));
+    // `yes` piped in is not a person confirming.
+    assert_eq!(home.shell("yes | undo purge").status.code(), Some(1));
+    assert!(stdout(&home.shell("undo; cat a")).ends_with("A\n"));
+
+    home.shell("rm a");
+    let out = home.shell("undo purge --yes; undo purge --yes; undo");
+    let text = stdout(&out);
+    assert!(text.starts_with("Removed 2 saved actions"), "{text}");
+    assert!(
+        text.ends_with("Nothing to remove.\nNothing to undo.\n"),
+        "{text}"
+    );
+}
+
+/// `script` gives the command a real terminal. Its options differ on macOS.
+#[cfg(target_os = "linux")]
+#[test]
+fn purge_asks_on_a_terminal() {
+    use std::io::Write;
+    for (answer, left) in [("n\n", true), ("\n", true), ("y\n", false)] {
+        let home = Home::new();
+        home.shell("echo A > a; rm a");
+        let child = home
+            .command("script")
+            .args(["-qec", &format!("'{BIN}' purge"), "/dev/null"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn();
+        let Ok(mut child) = child else {
+            eprintln!("skipped: `script` is not installed");
+            return;
+        };
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(answer.as_bytes()).unwrap();
+        let text = stdout(&child.wait_with_output().unwrap());
+        drop(stdin);
+        assert!(text.contains("[y/N]"), "{text}");
+        let out = stdout(&home.shell("undo"));
+        assert_eq!(out.starts_with("Undid"), left, "{answer:?}: {text} {out}");
+    }
+}
+
+#[test]
+fn purging_while_rm_waits_is_reported_honestly() {
+    let home = Home::new();
+    let out = home.shell(
+        "echo A > a
+         id=$(\"$UNDO_BIN\" snap rm -- a); undo purge --yes
+         command rm a; \"$UNDO_BIN\" finish \"$id\" 0; echo code $?",
+    );
+    assert!(stdout(&out).ends_with("code 0\n"));
+    assert!(stderr(&out).contains("can't be undone"), "{}", stderr(&out));
 }
