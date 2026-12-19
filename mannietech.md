@@ -14,7 +14,7 @@ Your teammate's role: [genius-mu.md](genius-mu.md)
 ## Your tasks
 
 - [x] (a) Rust project skeleton
-- [ ] (a) Snapshot store, `manifest.json` and restore, with tests
+- [x] (a) Snapshot store, `manifest.json` and restore, with tests
 - [ ] (b) `snap rm`, `finish` and `undo`
 - [ ] (c) `snap mv` and `snap cp`, including files they overwrite
 - [ ] (d) `undo gc` (7 days by default, plus a total size cap) and `undo purge`
@@ -61,7 +61,7 @@ Both halves depend on this section. Change it only in a pull request you both ap
 ```json
 {
   "version": 1,
-  "id": "20261219-143205-7f3a",
+  "id": "20261219-143205-004217",
   "command": "rm",
   "args": ["-rf", "notes"],
   "cwd": "/home/user/work",
@@ -74,19 +74,28 @@ Both halves depend on this section. Change it only in a pull request you both ap
       "change": "deleted",
       "kind": "dir",
       "size": 4096,
+      "items": 3,
       "saved_as": "data/0"
     }
   ]
 }
 ```
 
+- `id` is the UTC date, time and microseconds, so sorting IDs as text puts them in time order
+- `size` is the total bytes saved, and `items` counts every file, folder and symlink inside
 - `state`: `started`, `done` or `undone`
 - `change`: `deleted`, `overwritten`, `moved` or `created`
 - `kind`: `file`, `dir` or `symlink`
 - `moved` entries also have `moved_to`
 - If something could not be saved, `saved_as` is `null` and `skipped_reason` says why
 
-This is version 1. Milestone (a) may add fields, such as permissions.
+- `kind` is `other` for sockets, pipes and devices, which are never saved
+- `warnings` (only if there are any) lists files inside a folder that could not be saved
+- `restored_to` (only after undo) says where the item was put back
+- A file name that is not valid UTF-8 is stored as `{"bytes": [99, 97]}` instead of a string
+- A folder without a `manifest.json` is an unfinished save. Ignore it.
+
+This is version 1. In Rust, read it with `Store::ids` and `Store::load` instead of parsing the JSON yourself.
 
 ## Working together
 
