@@ -27,7 +27,16 @@ const MANIFEST: &str = "manifest.json";
 #[derive(Debug)]
 #[must_use = "the lock is released as soon as this is dropped"]
 pub struct Lock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for Lock {
+    /// Closing the file is not enough. A program started by another thread
+    /// briefly holds a copy of every open file, which would keep the lock
+    /// alive. Unlocking releases it for all copies.
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 #[derive(Debug)]
@@ -94,7 +103,7 @@ impl Store {
         // so carry on. `try_own` fails there, so nothing is ever cleaned up
         // underneath us.
         let _ = file.lock_shared();
-        Ok(Lock { _file: file })
+        Ok(Lock { file })
     }
 
     /// Taken by cleanup. Returns `None` at once if the store is in use, rather
@@ -102,7 +111,7 @@ impl Store {
     pub fn try_own(&self) -> Result<Option<Lock>> {
         let file = self.open_for_lock(&self.actions)?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(Lock { _file: file })),
+            Ok(()) => Ok(Some(Lock { file })),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(e)) => Err(e).context(|| "lock the store".to_owned()),
         }
@@ -119,7 +128,7 @@ impl Store {
             other => other.context(|| format!("open action {id}"))?,
         };
         let _ = file.lock();
-        Ok(Lock { _file: file })
+        Ok(Lock { file })
     }
 
     fn open_for_lock(&self, path: &Path) -> Result<File> {
