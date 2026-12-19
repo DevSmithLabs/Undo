@@ -5,13 +5,14 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::clock;
 use crate::copy::{Copier, Limits, measure, remove_tree};
 use crate::error::Result;
-use crate::manifest::{Change, Entry, Kind, Manifest, State, VERSION};
+use crate::manifest::{Change, Entry, Kind, Manifest, Stamp, State, VERSION};
 use crate::store::Store;
 
 #[derive(Debug)]
@@ -22,10 +23,18 @@ pub struct Request<'a> {
     pub cwd: &'a Path,
     /// The paths the command is about to delete.
     pub targets: &'a [PathBuf],
+    /// The paths the command is about to write over.
+    pub overwrites: &'a [PathBuf],
+    /// The paths the command is about to move, and where to.
+    pub moves: &'a [(PathBuf, PathBuf)],
     /// Allow saving by hard link. Only for commands that delete files and never
     /// write into them, because a linked copy would change along with them.
     pub by_link: bool,
 }
+
+/// File times can be coarse. A file changed this recently could change again
+/// without its time moving on.
+const FRESH: Duration = Duration::from_secs(2);
 
 /// Saves every target and records the action.
 ///
@@ -33,8 +42,17 @@ pub struct Request<'a> {
 /// user can be told before the command runs. Returns `None` if no target
 /// exists, because then there is nothing to lose.
 pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<Manifest>> {
-    let targets = existing_targets(request);
-    if targets.is_empty() {
+    // `rm -r link/` follows the link and deletes what is in the folder. Save
+    // both, and `finish` drops whichever was left alone.
+    let slashed = request.targets.iter();
+    let slashed = slashed.filter(|t| t.as_os_str().as_bytes().ends_with(b"/"));
+    let followed = slashed.filter_map(|t| fs::canonicalize(request.cwd.join(t)).ok());
+    let targets: Vec<PathBuf> = request.targets.iter().cloned().chain(followed).collect();
+    let deleted = existing(request.cwd, &targets);
+    let overwritten = existing(request.cwd, request.overwrites);
+    // Moves come first, because undo must empty a place before refilling it.
+    let mut entries = moves(request);
+    if deleted.is_empty() && overwritten.is_empty() && entries.is_empty() {
         return Ok(None);
     }
 
@@ -43,11 +61,12 @@ pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<M
     let id = store.reserve(now)?;
     let dir = store.action_dir(&id);
     let mut copier = Copier::saving(limits, request.by_link);
-    let mut entries: Vec<Entry> = Vec::new();
     // `rm -r a a/b` names the same file twice. Saving `a` already covers it.
     let mut covered: HashSet<PathBuf> = HashSet::new();
 
-    for (path, kind) in targets {
+    let deleted = deleted.into_iter().map(|t| (Change::Deleted, t));
+    let overwritten = overwritten.into_iter().map(|t| (Change::Overwritten, t));
+    for (change, (path, kind)) in deleted.chain(overwritten) {
         if path.ancestors().any(|p| covered.contains(p)) {
             continue;
         }
@@ -57,17 +76,23 @@ pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<M
             .and_then(|()| copier.copy(&path, &copy))
             .and_then(|()| measure(&copy));
         let warnings = std::mem::take(&mut copier.warnings);
-        let mut entry = Entry {
-            path,
-            change: Change::Deleted,
-            kind,
-            size: 0,
-            items: 0,
-            saved_as: None,
-            skipped_reason: None,
-            warnings,
-            restored_to: None,
-        };
+        let mut entry = Entry::new(path, change, kind);
+        entry.warnings = warnings;
+        if change == Change::Overwritten {
+            // Only now, because saving by link changes the file's `ctime`.
+            let meta = fs::symlink_metadata(&entry.path).ok();
+            entry.before = meta.as_ref().map(Stamp::of);
+            // `cp` writes into the file itself, so every name of it changes.
+            if request.command == "cp" && meta.is_some_and(|m| m.is_file() && m.nlink() > 1) {
+                let why = "it has other names (hard links), and undo will only bring back this one";
+                entry
+                    .warnings
+                    .push(format!("{}: {why}", entry.path.display()));
+            }
+            let changed = entry.before.map_or(0, |b| b.ctime.0);
+            let since = (now - FRESH).duration_since(UNIX_EPOCH).unwrap_or_default();
+            entry.recheck = u64::try_from(changed).unwrap_or(0) >= since.as_secs();
+        }
         match outcome {
             Ok((items, size)) => {
                 covered.insert(entry.path.clone());
@@ -100,22 +125,31 @@ pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<M
     Ok(Some(manifest))
 }
 
+fn moves(request: &Request) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut seen = HashSet::new();
+    for (from, to) in request.moves {
+        let found = existing(request.cwd, std::slice::from_ref(from));
+        let (Some(to), [(from, kind)]) = (resolve(request.cwd, to), found.as_slice()) else {
+            continue;
+        };
+        if *from == to || !seen.insert(from.clone()) {
+            continue;
+        }
+        let mut entry = Entry::new(from.clone(), Change::Moved, *kind);
+        entry.before = Stamp::read(from);
+        entry.moved_to = Some(to);
+        entries.push(entry);
+    }
+    entries
+}
+
 /// Resolves the targets that exist, parents before their children.
-fn existing_targets(request: &Request) -> Vec<(PathBuf, Kind)> {
-    // `rm -r link/` follows the link and deletes what is in the folder. Save
-    // both, and `finish` drops whichever was left alone.
-    let followed = request
-        .targets
+fn existing(cwd: &Path, targets: &[PathBuf]) -> Vec<(PathBuf, Kind)> {
+    let mut found: Vec<(PathBuf, Kind)> = targets
         .iter()
-        .filter(|t| t.as_os_str().as_bytes().ends_with(b"/"))
-        .filter_map(|t| fs::canonicalize(request.cwd.join(t)).ok());
-    let named = request
-        .targets
-        .iter()
-        .filter_map(|target| resolve(request.cwd, target));
-    let mut found: Vec<(PathBuf, Kind)> = named
-        .chain(followed)
-        .filter_map(|path| {
+        .filter_map(|target| {
+            let path = resolve(cwd, target)?;
             let file_type = fs::symlink_metadata(&path).ok()?.file_type();
             let kind = if file_type.is_symlink() {
                 Kind::Symlink

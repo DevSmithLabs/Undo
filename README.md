@@ -66,6 +66,8 @@ Undo is a safety net, not a backup. By design, it won't catch:
 - Changes made by graphical apps or scheduled jobs
 - Disk failure, or anything older than the cleanup limits
 
+Undo never deletes anything, so a copy that `cp` made under a new name stays.
+
 Deleted files will keep using disk space until their saved copies are cleaned up. The first version supports zsh only.
 
 ## Comparison
@@ -84,8 +86,8 @@ We tested two of the closest alternatives. The results, including where they bea
 ## Roadmap
 
 - [x] Research existing tools
-- [ ] Save and restore engine, with tests
-- [ ] zsh hook for `rm`
+- [x] Save and restore engine, with tests
+- [x] zsh hook for `rm`
 - [ ] Support for `mv` and `cp`
 - [ ] `list`, `show`, `gc` and `purge`
 - [ ] Installer and first release

@@ -1,82 +1,15 @@
 #![allow(clippy::unwrap_used)]
 //! Runs the real binary and the real `rm`, the way the shell hook does.
 
-use std::ffi::{OsStr, OsString};
+mod common;
+
+use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::path::Path;
+use std::process::Output;
 
-const BIN: &str = env!("CARGO_BIN_EXE_undo");
-
-/// The hook from the shared agreement, in plain `sh`.
-const HOOK: &str = r#"
-rm() {
-  id=$("$UNDO_BIN" snap rm -- "$@" </dev/null)
-  command rm "$@"
-  code=$?
-  [ -n "$id" ] && "$UNDO_BIN" finish "$id" "$code"
-  return $code
-}
-undo() { "$UNDO_BIN" "$@"; }
-"#;
-
-/// A throwaway home folder, so no test can touch the real store.
-struct Home(PathBuf);
-
-impl Home {
-    fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("undo-cli-{}-{n}", std::process::id()));
-        fs::create_dir_all(dir.join("work")).unwrap();
-        Self(fs::canonicalize(dir).unwrap())
-    }
-
-    fn work(&self) -> PathBuf {
-        self.0.join("work")
-    }
-
-    fn command(&self, program: impl AsRef<OsStr>) -> Command {
-        let mut command = Command::new(program);
-        command
-            .current_dir(self.work())
-            .env("HOME", &self.0)
-            .env("XDG_DATA_HOME", self.0.join("data"))
-            .env("UNDO_BIN", BIN);
-        command
-    }
-
-    fn run<S: AsRef<OsStr>>(&self, args: impl IntoIterator<Item = S>) -> Output {
-        self.command(BIN).args(args).output().unwrap()
-    }
-
-    /// Runs a script in which `rm` is protected.
-    fn shell(&self, script: &str) -> Output {
-        let script = format!("{HOOK}\n{script}");
-        self.command("sh").args(["-c", &script]).output().unwrap()
-    }
-
-    fn actions(&self) -> usize {
-        let items = fs::read_dir(self.0.join("data/undo/actions"));
-        items.map_or(0, |all| all.flatten().filter(|i| i.path().is_dir()).count())
-    }
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        let _ = undo::copy::remove_tree(&self.0);
-    }
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
+use common::{Home, stderr, stdout};
 
 fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap()
@@ -258,12 +191,7 @@ fn help_lists_user_commands_and_hides_hook_commands() {
 #[test]
 fn unfinished_commands_fail_and_say_so() {
     let home = Home::new();
-    let cases: [&[&str]; 4] = [
-        &["list"],
-        &["show", "some-id"],
-        &["snap", "mv", "--", "a", "b"],
-        &["snap", "cp", "--", "a", "b"],
-    ];
+    let cases: [&[&str]; 2] = [&["list"], &["show", "some-id"]];
     for args in cases {
         let out = home.run(args);
         assert_eq!(out.status.code(), Some(1), "{args:?}");
@@ -337,7 +265,7 @@ fn purge_asks_on_a_terminal() {
         home.shell("echo A > a; rm a");
         let child = home
             .command("script")
-            .args(["-qec", &format!("'{BIN}' purge"), "/dev/null"])
+            .args(["-qec", &format!("'{}' purge", common::BIN), "/dev/null"])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .spawn();

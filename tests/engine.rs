@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime};
 use undo::cleanup::{self, Policy};
 use undo::copy::{Limits, remove_tree};
 use undo::error::Error;
-use undo::manifest::{Change, Manifest, State};
+use undo::manifest::{Change, Manifest, Stamp, State};
 use undo::restore::{Outcome, restore};
 use undo::settle::finish;
 use undo::snapshot::{Request, save};
@@ -84,6 +84,8 @@ impl Sandbox {
             args: &args,
             cwd: &self.work,
             targets: &targets,
+            overwrites: &[],
+            moves: &[],
             by_link: self.by_link,
         };
         save(&self.store, &request, limits).unwrap()
@@ -309,6 +311,8 @@ fn works_when_the_store_is_on_another_disk() {
         args: &[],
         cwd: &s.work,
         targets: &targets,
+        overwrites: &[],
+        moves: &[],
         by_link: false,
     };
     let action = save(&other.store, &request, LIMITS).unwrap().unwrap();
@@ -599,11 +603,35 @@ fn changes_we_cannot_restore_yet_are_refused() {
     let s = Sandbox::new();
     let file = s.write("f", "current");
     let mut action = s.save(&["f"]);
-    action.entries[0].change = Change::Overwritten;
+    action.entries[0].change = Change::Created;
     s.store.write(&action).unwrap();
     let outcomes = restore(&s.store, &action.id).unwrap();
     assert!(matches!(outcomes[0], Outcome::Failed { .. }));
     assert_eq!(read(&file), "current");
+}
+
+/// On some systems, file times only move on every few milliseconds. A fast `cp`
+/// can then change a file without changing any of its times.
+#[test]
+fn an_overwrite_too_quick_for_the_clock_is_noticed() {
+    let s = Sandbox::new();
+    let file = s.write("f", "old");
+    let request = Request {
+        command: "cp",
+        args: &[],
+        cwd: &s.work,
+        targets: &[],
+        overwrites: &[PathBuf::from("f")],
+        moves: &[],
+        by_link: false,
+    };
+    let mut action = save(&s.store, &request, LIMITS).unwrap().unwrap();
+    fs::write(&file, "new").unwrap();
+    action.entries[0].before = Stamp::read(&file);
+    s.store.write(&action).unwrap();
+    assert!(finish(&s.store, &action.id, 0).unwrap());
+    restore(&s.store, &action.id).unwrap();
+    assert_eq!(read(&file), "old");
 }
 
 #[test]
@@ -643,6 +671,8 @@ fn helper_save_until_killed() {
         args: &[],
         cwd: &work,
         targets: &targets,
+        overwrites: &[],
+        moves: &[],
         by_link: false,
     };
     loop {
@@ -707,6 +737,8 @@ fn a_really_full_disk_fails_cleanly() {
         args: &[],
         cwd: &s.work,
         targets: &targets,
+        overwrites: &[],
+        moves: &[],
         by_link: false,
     };
     let mut saved = Vec::new();
