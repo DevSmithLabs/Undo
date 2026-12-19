@@ -1,49 +1,39 @@
 mod cli;
+mod commands;
 
 use std::process::ExitCode;
 
 use clap::Parser;
 
-use cli::{Cli, Command};
+use cli::{Cli, Command, Program};
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
-        Ok(()) => ExitCode::SUCCESS,
+    let result = match Cli::parse().command {
+        None => commands::undo(),
+        Some(Command::Snap {
+            program: Program::Rm,
+            args,
+        }) => commands::snap_rm(&args),
+        Some(Command::Finish { id, exit_code }) => commands::finish(&id, exit_code),
+        // Commands fail until they are really built. A tool people trust with
+        // their files must never claim to have done something it did not do.
+        Some(Command::Snap { .. }) => not_built("saving files for mv and cp"),
+        Some(Command::List) => not_built("list"),
+        Some(Command::Show { .. }) => not_built("show"),
+        Some(Command::Gc) => not_built("gc"),
+        Some(Command::Purge) => not_built("purge"),
+    };
+    match result {
+        Ok(code) => code,
         Err(error) => {
             // Errors go to stderr. The shell hook reads stdout, so nothing but
             // an action ID may ever be printed there by `snap`.
-            eprintln!("{}: {error}", env!("CARGO_BIN_NAME"));
+            commands::complain(&error.to_string());
             ExitCode::FAILURE
         }
     }
 }
 
-/// Every command fails until it is really built. A tool people trust with
-/// their files must never claim to have done something it did not do.
-fn run(cli: Cli) -> Result<(), Error> {
-    let name = match cli.command {
-        None => "restoring files",
-        Some(Command::List) => "list",
-        Some(Command::Show { .. }) => "show",
-        Some(Command::Gc) => "gc",
-        Some(Command::Purge) => "purge",
-        Some(Command::Snap { .. }) => "snap",
-        Some(Command::Finish { .. }) => "finish",
-    };
-    Err(Error::NotBuilt(name))
+fn not_built(what: &str) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    Err(format!("{what} is not built yet, so nothing was done").into())
 }
-
-#[derive(Debug)]
-enum Error {
-    NotBuilt(&'static str),
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotBuilt(what) => write!(f, "{what} is not built yet, so nothing was done"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}

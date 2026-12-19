@@ -21,6 +21,9 @@ pub struct Request<'a> {
     pub cwd: &'a Path,
     /// The paths the command is about to delete.
     pub targets: &'a [PathBuf],
+    /// Allow saving by hard link. Only for commands that delete files and never
+    /// write into them, because a linked copy would change along with them.
+    pub by_link: bool,
 }
 
 /// Saves every target and records the action.
@@ -37,7 +40,7 @@ pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<M
     let now = SystemTime::now();
     let id = store.reserve(now)?;
     let dir = store.action_dir(&id);
-    let mut copier = Copier::saving(limits);
+    let mut copier = Copier::saving(limits, request.by_link);
     let mut entries: Vec<Entry> = Vec::new();
     // `rm -r a a/b` names the same file twice. Saving `a` already covers it.
     let mut covered: HashSet<PathBuf> = HashSet::new();
@@ -46,7 +49,7 @@ pub fn save(store: &Store, request: &Request, limits: Limits) -> Result<Option<M
         if path.ancestors().any(|p| covered.contains(p)) {
             continue;
         }
-        let saved_as = format!("data/{}", entries.len());
+        let saved_as = PathBuf::from(format!("data/{}", entries.len()));
         let copy = dir.join(&saved_as);
         let outcome = check(store, &path, kind)
             .and_then(|()| copier.copy(&path, &copy))

@@ -15,7 +15,7 @@ Your teammate's role: [genius-mu.md](genius-mu.md)
 
 - [x] (a) Rust project skeleton
 - [x] (a) Snapshot store, `manifest.json` and restore, with tests
-- [ ] (b) `snap rm`, `finish` and `undo`
+- [x] (b) `snap rm`, `finish` and `undo`
 - [ ] (c) `snap mv` and `snap cp`, including files they overwrite
 - [ ] (d) `undo gc` (7 days by default, plus a total size cap) and `undo purge`
 - [ ] (e) `docs/architecture.md`
@@ -24,7 +24,7 @@ Your teammate's role: [genius-mu.md](genius-mu.md)
 
 - Never overwrite newer work. If the path has changed, restore beside it as `file.restored-<id>`.
 - Use a copy-on-write clone where the disk supports it, otherwise a size-capped copy.
-- Use a hard link only for `rm`, and only if the file has no other names. If the file still exists afterwards, `finish` must replace the link with a real copy.
+- Use a hard link only for `rm`, and only if the file has no other names. If the file still exists afterwards, `finish` must drop the link.
 - The snapshot folder is readable only by its owner (`0700`).
 - No network calls and no telemetry.
 
@@ -42,7 +42,7 @@ Both halves depend on this section. Change it only in a pull request you both ap
 | --- | --- | --- |
 | 1. Before | `<name> snap rm -- <everything the user typed after rm>` | Saves the files and prints only the action ID to stdout. Prints nothing to stdout if nothing was saved. |
 | 2. Run | `command rm ...` | The real command. It always runs, even if step 1 failed. |
-| 3. After | `<name> finish <id> <exit code>` | Records the result. Skipped if there is no ID. |
+| 3. After | `<name> finish <id> <exit code>` | Records what was really deleted. If nothing was, the action is removed. Skipped if there is no ID. |
 
 - `mv` and `cp` work the same way.
 - The engine works out which arguments are flags and which are files.
@@ -87,11 +87,12 @@ Both halves depend on this section. Change it only in a pull request you both ap
 - `change`: `deleted`, `overwritten`, `moved` or `created`
 - `kind`: `file`, `dir` or `symlink`
 - `moved` entries also have `moved_to`
+- If only part of a folder was deleted, each missing piece gets its own entry, such as `data/0/chapter-1.md`
 - If something could not be saved, `saved_as` is `null` and `skipped_reason` says why
 
 - `kind` is `other` for sockets, pipes and devices, which are never saved
 - `warnings` (only if there are any) lists files inside a folder that could not be saved
-- `restored_to` (only after undo) says where the item was put back
+- `restored_to` (only after undo) says where the item was put back. `saved_as` may then be `null`, because the store has handed the files back
 - A file name that is not valid UTF-8 is stored as `{"bytes": [99, 97]}` instead of a string
 - A folder without a `manifest.json` is an unfinished save. Ignore it.
 

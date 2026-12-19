@@ -2,10 +2,12 @@
 //!
 //! Start with [`snapshot::save`] and [`restore::restore`].
 
+pub mod args;
 pub mod clock;
 pub mod copy;
 pub mod error;
 pub mod manifest;
 pub mod restore;
+pub mod settle;
 pub mod snapshot;
 pub mod store;

@@ -5,7 +5,7 @@
 //! between files inside the same folder.
 //! Not kept: ownership by other users, ACLs and extended attributes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions};
 use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -50,18 +50,33 @@ pub struct Copier {
     copied: u64,
     /// Files with several names, so that each is copied once and linked after.
     links: HashMap<(u64, u64), PathBuf>,
+    by_link: bool,
+    /// True while every file so far was linked, so no contents were copied.
+    pub all_linked: bool,
+    /// Disks that turned out not to support clones, so we ask each only once.
+    cannot_clone: HashSet<u64>,
     /// The size of the current tree, once we know it must really be copied.
     measured: bool,
     pub warnings: Vec<String>,
 }
 
 impl Copier {
-    pub fn saving(limits: Limits) -> Self {
-        Self::new(Mode::Lenient, Some(limits))
+    /// `by_link` allows hard links; see [`crate::snapshot::Request`].
+    pub fn saving(limits: Limits, by_link: bool) -> Self {
+        Self {
+            by_link,
+            ..Self::new(Mode::Lenient, Some(limits))
+        }
     }
 
+    /// Linking is safe here too: a saved file with one name is only in the
+    /// store, and it leaves the store once it is restored. It also means a full
+    /// disk cannot stop an undo.
     pub fn restoring() -> Self {
-        Self::new(Mode::Strict, None)
+        Self {
+            by_link: true,
+            ..Self::new(Mode::Strict, None)
+        }
     }
 
     fn new(mode: Mode, limits: Option<Limits>) -> Self {
@@ -70,6 +85,9 @@ impl Copier {
             limits,
             copied: 0,
             links: HashMap::new(),
+            by_link: false,
+            all_linked: true,
+            cannot_clone: HashSet::new(),
             measured: false,
             warnings: Vec::new(),
         }
@@ -143,6 +161,19 @@ impl Copier {
             return fs::hard_link(first, dst);
         }
 
+        // A second name for the same data: instant, and costs no space. It is
+        // only safe if this is the file's last name. Otherwise someone could
+        // edit the file through another name and change our copy with it.
+        if self.by_link && meta.nlink() == 1 && fs::hard_link(src, dst).is_ok() {
+            let linked = fs::symlink_metadata(dst)?;
+            if (linked.dev(), linked.ino()) == identity {
+                return Ok(());
+            }
+            fs::remove_file(dst)?;
+        }
+
+        self.all_linked = false;
+
         let mut attempt = 1;
         loop {
             // NOFOLLOW: if the file was just swapped for a symlink, fail
@@ -157,7 +188,9 @@ impl Copier {
             if !before.is_file() {
                 return Err(io::Error::other("it changed type while being saved"));
             }
-            if !try_clone(&file, dst) {
+            let cloned = !self.cannot_clone.contains(&before.dev()) && try_clone(&file, dst);
+            if !cloned {
+                self.cannot_clone.insert(before.dev());
                 self.charge(root, dst, before.len())?;
                 let mut out = OpenOptions::new()
                     .write(true)
