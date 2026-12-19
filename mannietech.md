@@ -1,0 +1,97 @@
+# mannietech: the engine
+
+You own saving files and bringing them back. If this part is wrong, people lose data, so correctness comes before speed and features.
+
+Your teammate's role: [genius-mu.md](genius-mu.md)
+
+## Start here
+
+1. **Project skeleton.** Create the Rust project with `--help` working, and merge it first. CI needs something to build.
+2. **Snapshot store.** Save a file or folder into a private folder for that action.
+3. **Restore.** Put it back exactly as it was.
+4. **Tests that try to break it.** See the list below.
+
+## Your tasks
+
+- [ ] (a) Rust project skeleton
+- [ ] (a) Snapshot store, `manifest.json` and restore, with tests
+- [ ] (b) `snap rm`, `finish` and `undo`
+- [ ] (c) `snap mv` and `snap cp`, including files they overwrite
+- [ ] (d) `undo gc` (7 days by default, plus a total size cap) and `undo purge`
+- [ ] (e) `docs/architecture.md`
+
+## Rules for the engine
+
+- Never overwrite newer work. If the path has changed, restore beside it as `file.restored-<id>`.
+- Use a copy-on-write clone where the disk supports it, otherwise a size-capped copy.
+- Use a hard link only for `rm`, and only if the file has no other names. If the file still exists afterwards, `finish` must replace the link with a real copy.
+- The snapshot folder is readable only by its owner (`0700`).
+- No network calls and no telemetry.
+
+## Cases your tests must cover
+
+Symlinks, permissions, hard links, empty folders, unusual file names, huge files, a full disk, moves between disks, a path recreated before undo, a file changing during the snapshot, and the tool being killed halfway.
+
+## Shared agreement
+
+Both halves depend on this section. Change it only in a pull request you both approve. `<name>` stands for the tool's name until we choose one.
+
+### How the hook calls the engine
+
+| Step | Command | What it does |
+| --- | --- | --- |
+| 1. Before | `<name> snap rm -- <everything the user typed after rm>` | Saves the files and prints only the action ID to stdout. Prints nothing to stdout if nothing was saved. |
+| 2. Run | `command rm ...` | The real command. It always runs, even if step 1 failed. |
+| 3. After | `<name> finish <id> <exit code>` | Records the result. Skipped if there is no ID. |
+
+- `mv` and `cp` work the same way.
+- The engine works out which arguments are flags and which are files.
+- Warnings go to stderr.
+- The user always gets the real command's exit code.
+- If step 3 never runs, for example after Ctrl+C, the action can still be undone.
+
+### What an action looks like on disk
+
+```text
+~/.local/share/<name>/actions/<id>/
+    manifest.json
+    data/0, data/1, ...
+```
+
+```json
+{
+  "version": 1,
+  "id": "20261219-143205-7f3a",
+  "command": "rm",
+  "args": ["-rf", "notes"],
+  "cwd": "/home/user/work",
+  "started_at": "2026-12-19T14:32:05Z",
+  "exit_code": 0,
+  "state": "done",
+  "entries": [
+    {
+      "path": "/home/user/work/notes",
+      "change": "deleted",
+      "kind": "dir",
+      "size": 4096,
+      "saved_as": "data/0"
+    }
+  ]
+}
+```
+
+- `state`: `started`, `done` or `undone`
+- `change`: `deleted`, `overwritten`, `moved` or `created`
+- `kind`: `file`, `dir` or `symlink`
+- `moved` entries also have `moved_to`
+- If something could not be saved, `saved_as` is `null` and `skipped_reason` says why
+
+This is version 1. Milestone (a) may add fields, such as permissions.
+
+## Working together
+
+- One branch and one small pull request per task. Nobody pushes straight to `main`.
+- genius-mu approves your pull requests, and you approve theirs.
+- When the hooks or installer are ready, try to break them.
+- **Checkpoint after (b):** if we can't find two Mac users willing to test, we stop and rethink.
+- Ask at least 5 developers whether they have lost files to `rm`, `mv` or `cp`, especially Mac users. Write down their stories.
