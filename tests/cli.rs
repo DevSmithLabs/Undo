@@ -189,15 +189,219 @@ fn help_lists_user_commands_and_hides_hook_commands() {
     assert_eq!(home.run(["explode"]).status.code(), Some(2));
 }
 
+// ---- list and show
+
+/// Saved action IDs, newest first.
+fn ids(home: &Home) -> Vec<String> {
+    let mut ids: Vec<String> = fs::read_dir(home.0.join("data/putback/actions"))
+        .unwrap()
+        .flatten()
+        .filter(|item| item.path().is_dir())
+        .map(|item| item.file_name().into_string().unwrap())
+        .collect();
+    ids.sort_unstable_by(|a, b| b.cmp(a));
+    ids
+}
+
+/// The rows of the `list` table, without its header and notes.
+fn rows(out: &Output) -> Vec<String> {
+    let text = stdout(out);
+    let rows = text
+        .lines()
+        .filter(|l| l.starts_with(|c: char| c.is_ascii_digit()));
+    rows.map(str::to_owned).collect()
+}
+
 #[test]
-fn unfinished_commands_fail_and_say_so() {
+fn list_says_when_nothing_is_saved() {
     let home = Home::new();
-    let cases: [&[&str]; 2] = [&["list"], &["show", "some-id"]];
-    for args in cases {
-        let out = home.run(args);
-        assert_eq!(out.status.code(), Some(1), "{args:?}");
-        assert!(stderr(&out).contains("not built yet"), "{args:?}");
-        assert!(out.stdout.is_empty(), "{args:?} printed to stdout");
+    let out = home.run(["list"]);
+    assert!(out.status.success());
+    assert!(
+        stdout(&out).starts_with("Nothing saved yet."),
+        "{}",
+        stdout(&out)
+    );
+    assert_eq!(stderr(&out), "");
+}
+
+#[test]
+fn list_shows_actions_newest_first() {
+    let home = Home::new();
+    home.shell("echo A > a; rm a; echo B > b; echo C > c; mv b c; echo D > d; rm d; putback");
+    let out = home.run(["list"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.starts_with("ID "), "{text}");
+    for column in ["WHEN", "COMMAND", "SAVED"] {
+        assert!(text.lines().next().unwrap().contains(column), "{text}");
+    }
+    let ids = ids(&home);
+    let rows = rows(&out);
+    assert_eq!(rows.len(), 3, "{text}");
+    for (row, id) in rows.iter().zip(&ids) {
+        assert!(row.starts_with(id.as_str()), "{text}");
+        assert!(row.contains("just now"), "{text}");
+    }
+    assert!(
+        rows[0].contains("rm d") && rows[0].ends_with("(undone)"),
+        "{text}"
+    );
+    assert!(
+        rows[1].contains("mv b c") && rows[1].contains("2 items"),
+        "{text}"
+    );
+    assert!(
+        rows[2].contains("rm a") && rows[2].contains("1 item, 2 bytes"),
+        "{text}"
+    );
+    assert!(text.contains("putback show <ID>"), "{text}");
+}
+
+#[test]
+fn list_shows_the_newest_twenty_unless_asked_for_all() {
+    let home = Home::new();
+    home.shell("i=0; while [ $i -lt 22 ]; do echo x > f$i; rm f$i; i=$((i+1)); done");
+    let short = home.run(["list"]);
+    assert_eq!(rows(&short).len(), 20);
+    assert!(
+        stdout(&short).contains("2 older actions"),
+        "{}",
+        stdout(&short)
+    );
+    assert!(rows(&short)[0].contains("rm f21"), "newest first");
+    let all = home.run(["list", "--all"]);
+    assert_eq!(rows(&all).len(), 22);
+    assert!(!stdout(&all).contains("older action"));
+}
+
+#[test]
+fn show_explains_a_deleted_folder() {
+    let home = Home::new();
+    home.shell(
+        "mkdir -p photos/2026 && echo 1 > photos/2026/a && echo 2 > photos/b; rm -rf photos",
+    );
+    let id = &ids(&home)[0];
+    let out = home.run(["show", id]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.starts_with(&format!("Action   {id}\n")), "{text}");
+    assert!(text.contains("\nCommand  rm -rf photos\n"), "{text}");
+    let folder = format!("\nFolder   {}\n", home.work().display());
+    assert!(text.contains(&folder), "{text}");
+    assert!(text.contains("\nWhen     20"), "{text}");
+    assert!(text.contains(" UTC (just now)\n"), "{text}");
+    assert!(
+        text.contains("rm finished normally. This can be undone"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  deleted      photos/  (folder, 4 items, 4 bytes)\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn show_explains_moves_and_overwrites() {
+    let home = Home::new();
+    home.shell("echo A > a; echo BB > b; mv a b");
+    let out = home.run(["show", &ids(&home)[0]]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("  moved        a -> b  (file, only moved, so nothing was copied)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  overwritten  b  (file, 3 bytes)\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn show_after_undo_says_where_things_went() {
+    let home = Home::new();
+    home.shell("echo old > f; rm f; echo newer > f; putback");
+    let text = stdout(&home.run(["show", &ids(&home)[0]]));
+    assert!(text.contains("\nStatus   undone\n"), "{text}");
+    assert!(text.contains("restored to f.restored-"), "{text}");
+}
+
+#[test]
+fn show_accepts_the_start_of_an_id() {
+    let home = Home::new();
+    home.shell("echo A > a; rm a");
+    let id = &ids(&home)[0];
+    let out = home.run(["show", &id[..11]]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).starts_with(&format!("Action   {id}\n")));
+}
+
+#[test]
+fn show_explains_unknown_and_unclear_ids() {
+    let home = Home::new();
+    home.shell("echo A > a; rm a; echo B > b; rm b");
+    let cases = [
+        ("nope", "no saved action matches \"nope\""),
+        ("../../etc", "no saved action matches"),
+        ("", "no saved action matches"),
+        ("2", "\"2\" matches 2 actions"),
+    ];
+    for (id, says) in cases {
+        let out = home.run(["show", id]);
+        assert_eq!(out.status.code(), Some(1), "{id:?}");
+        assert!(stderr(&out).contains(says), "{id:?}: {}", stderr(&out));
+        assert!(out.stdout.is_empty(), "{id:?} printed to stdout");
+    }
+}
+
+#[test]
+fn list_and_show_print_names_safely() {
+    let home = Home::new();
+    home.shell("f=$(printf 'x\\033[31mred'); echo A > \"$f\"; rm \"$f\"");
+    for out in [home.run(["list"]), home.run(["show", &ids(&home)[0]])] {
+        assert!(!out.stdout.contains(&0x1b), "{}", stdout(&out));
+        assert!(stdout(&out).contains("\\u{1b}[31mred"), "{}", stdout(&out));
+    }
+}
+
+#[test]
+fn a_damaged_record_is_listed_not_fatal() {
+    let home = Home::new();
+    home.shell("echo A > a; rm a");
+    let bad = home.0.join("data/putback/actions/29991231-000000-000000");
+    fs::create_dir(&bad).unwrap();
+    fs::write(bad.join("manifest.json"), "{").unwrap();
+    let out = home.run(["list"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let rows = rows(&out);
+    assert!(rows[0].starts_with("29991231-000000-000000  ?"), "{rows:?}");
+    assert!(rows[0].contains("(damaged record)"), "{rows:?}");
+    assert!(rows[1].contains("rm a"), "{rows:?}");
+    let out = home.run(["show", "29991231"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("damaged"), "{}", stderr(&out));
+}
+
+/// As in `putback list | head -n 1`, when `head` has already gone.
+#[test]
+fn list_and_show_survive_a_reader_that_left() {
+    let home = Home::new();
+    home.shell("echo A > a; rm a");
+    for args in [&["list"][..], &["show", "2"]] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let out = home
+            .command(common::BIN)
+            .args(args)
+            .stdout(writer)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+        assert!(
+            !stderr(&out).contains("panicked"),
+            "{args:?}: {}",
+            stderr(&out)
+        );
     }
 }
 

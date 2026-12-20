@@ -16,11 +16,15 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Show recent actions
-    List,
+    /// Show recent actions, newest first
+    List {
+        /// Show every saved action, not just the newest 20
+        #[arg(short, long)]
+        all: bool,
+    },
     /// Show what an action changed
     Show {
-        /// The action's ID, as printed by `list`
+        /// The action's ID, as printed by `list`. The start is enough if only one ID begins with it
         id: String,
     },
     /// Remove old saved copies (this also happens by itself)
