@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-labelledby="t">
-  <title id="t">DevSmithLabs logo: an anvil with a blue spark</title>
-  <rect width="400" height="400" fill="#14171C"/>
-  <g transform="translate(10 10)">
-    <path d="M44 150H336V196H286L254 228V252H296V290H104V252H146V228L114 196H96Z" fill="#F4F1EC"/>
-    <rect x="296" y="82" width="40" height="40" fill="#2F74FF"/>
-  </g>
-</svg>
