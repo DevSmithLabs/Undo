@@ -20,11 +20,10 @@
 
 <table>
 <tr>
-<td align="center" width="170"><a href="#how-it-works"><b>How it works</b></a></td>
-<td align="center" width="170"><a href="#safety-rules"><b>Safety rules</b></a></td>
-<td align="center" width="170"><a href="#comparison"><b>Comparison</b></a></td>
-<td align="center" width="170"><a href="#roadmap"><b>Roadmap</b></a></td>
-<td align="center" width="170"><a href="docs/architecture.md"><b>Architecture</b></a></td>
+<td align="center" width="212"><a href="#how-it-works"><b>How it works</b></a></td>
+<td align="center" width="212"><a href="#safety-rules"><b>Safety rules</b></a></td>
+<td align="center" width="212"><a href="#roadmap"><b>Roadmap</b></a></td>
+<td align="center" width="212"><a href="docs/architecture.md"><b>Architecture</b></a></td>
 </tr>
 </table>
 
@@ -84,19 +83,6 @@ Putback is a safety net, not a backup. By design, it won't catch:
 Putback never deletes anything, so a copy that `cp` made under a new name stays.
 
 Deleted files will keep using disk space until their saved copies are cleaned up. The first version supports zsh only.
-
-## Comparison
-
-Other tools already do parts of this well. Pick the one that fits you:
-
-| If you want to | Look at |
-| :-- | :-- |
-| Undo on Linux today, including deletions inside scripts | [edaywalid/undo](https://github.com/edaywalid/undo) |
-| Replace `rm` with a trash can | [gomi](https://github.com/babarot/gomi) |
-| Protect work inside git repositories | [gitundo](https://github.com/xrchris7/gitundo) |
-| Undo `rm`, `mv` and `cp` on both Linux and macOS, without root or a daemon | This project, once it's ready |
-
-We tested two of the closest alternatives. The results, including where they beat our design, are in the [competition notes](docs/competition.md).
 
 ## Roadmap
 
