@@ -103,6 +103,5 @@ Deleted files will keep using disk space until their saved copies are cleaned up
 ---
 
 <div align="center">
-<a href="https://github.com/DevSmithLabs"><img src="assets/logo.png" alt="DevSmithLabs logo: an anvil with a blue spark" width="64"></a><br>
-<sub>Built by <a href="https://github.com/DevSmithLabs">DevSmithLabs</a>: <a href="https://github.com/mannietech15">mannietech15</a> and <a href="https://github.com/Genius-mu">Genius-mu</a></sub>
+<a href="https://github.com/DevSmithLabs"><img src="assets/logo.png" alt="DevSmithLabs" width="64"></a>
 </div>
