@@ -1,0 +1,48 @@
+name: Volunteer to test on macOS
+description: We develop on Linux and need Mac users to try Putback early.
+title: "macOS tester: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Testing takes about 15 minutes. You install Putback, delete and move a few test files, and tell us what happened. We'll reply here with the steps.
+
+        Putback is early. Please try it on files you don't need, and keep using your backups.
+
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Which Mac?
+      options:
+        - Apple Silicon (M1 or newer)
+        - Intel
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu → About This Mac.
+      placeholder: macOS 15.2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: shell
+    attributes:
+      label: Do you use zsh?
+      description: zsh is the default on macOS. Run `echo $SHELL` if you're not sure.
+      options:
+        - "Yes"
+        - No, I use something else
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: Anything else we should know?
+      description: For example Oh My Zsh, an alias for rm, or a dotfiles setup.

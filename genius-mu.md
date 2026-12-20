@@ -30,7 +30,7 @@ None of these need the engine to be finished.
 - [ ] (d) `putback list` and `putback show <id>`, which read `manifest.json`
 - [ ] (d) `--help` text and clear error messages
 - [x] (e) Installer and uninstaller
-- [ ] (e) MIT license, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue and PR templates
+- [x] (e) MIT license, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue and PR templates
 - [ ] (e) Demo GIF and launch posts
 
 ## How the hook works

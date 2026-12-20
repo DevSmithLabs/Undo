@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Putback lost, overwrote or exposed a file
+    url: https://github.com/DevSmithLabs/putback/security/advisories/new
+    about: Report safety problems privately, so they can be fixed before anyone else is affected.
