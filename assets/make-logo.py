@@ -67,7 +67,7 @@ def draw(theme):
                 f'<g transform="translate({at - 24} 0)"><g class="hop">'
                 f'<path d="M180 104V164L146 198H110L76 164V84" fill="none" stroke="{BLUE}" stroke-width="{PEN}"/>'
                 f'<path d="M76 26L128 88H24Z" fill="{BLUE}"/></g>'
-                f'<rect class="gold" x="160" y="44" width="40" height="40" fill="{SKY}"/></g>'
+                f'<rect class="spark" x="160" y="44" width="40" height="40" fill="{SKY}"/></g>'
             )
             x += 224
             continue
@@ -101,7 +101,7 @@ def draw(theme):
     # The whole letters hide the seams between the pieces.
     frames("whole", (BREAK, "opacity:1"), (BREAK + 0.01, "opacity:0"), (RETURN + 1.9, "opacity:0"), (RETURN + 1.91, "opacity:1"))
     frames("bits", (BREAK, "opacity:0"), (BREAK + 0.01, "opacity:1"), (RETURN + 1.9, "opacity:1"), (RETURN + 1.91, "opacity:0"))
-    frames("gold", (BREAK + 0.6, "transform:none;opacity:1;animation-timing-function:cubic-bezier(.5,0,.9,.6)"),
+    frames("spark", (BREAK + 0.6, "transform:none;opacity:1;animation-timing-function:cubic-bezier(.5,0,.9,.6)"),
            (BREAK + 1.5, "transform:translate(-14px,120px) rotate(90deg);opacity:0"),
            (RETURN + 0.3, "transform:translate(-14px,120px) rotate(90deg);opacity:0;animation-timing-function:cubic-bezier(.15,.85,.25,1)"),
            (RETURN + 1.3, "transform:none;opacity:1"))
@@ -145,7 +145,7 @@ def draw(theme):
     style = (
         "*{animation:0s linear infinite both}[class]{animation-duration:" + f"{LOOP:g}s}}"
         "text{font:34px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace}"
-        ".bits rect,.gold{transform-box:fill-box;transform-origin:center}" + "".join(css)
+        ".bits rect,.spark{transform-box:fill-box;transform-origin:center}" + "".join(css)
         # Without motion, show the whole name with `putback` typed below it.
         + "@media (prefers-reduced-motion:reduce){*{animation:none!important}.off,.bits,.cur{display:none}}"
     )
