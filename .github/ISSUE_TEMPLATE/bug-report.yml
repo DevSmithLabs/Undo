@@ -1,0 +1,79 @@
+name: Bug report
+description: Something in Putback didn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this.
+
+        **If Putback deleted, overwrote or changed a file it shouldn't have, or someone else could read your saved copies, please don't report it here.** Use the [private report](https://github.com/DevSmithLabs/putback/security/advisories/new) instead.
+
+        Feel free to rename private files and folders in what you paste.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, and what went wrong?
+    validations:
+      required: true
+
+  - type: textarea
+    id: commands
+    attributes:
+      label: Commands you ran
+      description: The exact commands, in order, including `putback`. Steps we can repeat help most.
+      render: shell
+      placeholder: |
+        mkdir demo && touch demo/a.txt
+        rm -r demo
+        putback
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: What Putback printed
+      description: Any messages or errors, copied as text.
+      render: text
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: dropdown
+    id: files
+    attributes:
+      label: Did you lose any files?
+      options:
+        - "No"
+        - Yes, and Putback got them back
+        - Yes, and they're still missing
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Paste the output of `putback --version`, and `zsh --version`.
+      placeholder: putback 0.1.0, zsh 5.9
+    validations:
+      required: true

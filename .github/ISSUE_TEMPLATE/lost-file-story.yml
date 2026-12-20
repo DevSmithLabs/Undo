@@ -1,0 +1,61 @@
+name: Tell us how you lost a file
+description: A time rm, mv or cp cost you work. Real stories decide what we build first.
+title: "Story: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing. You don't need to use Putback to tell us your story, and any detail helps, even if it happened years ago.
+
+        Please leave out anything private, such as real file names you'd rather not share.
+
+  - type: textarea
+    id: story
+    attributes:
+      label: What happened?
+      description: What were you doing, and what did you lose?
+      placeholder: I meant to delete build/ but typed rm -rf ./ in the wrong folder...
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: The command, if you remember it
+      render: shell
+
+  - type: dropdown
+    id: which
+    attributes:
+      label: Which command was it?
+      multiple: true
+      options:
+        - rm
+        - mv
+        - cp
+        - Something else, such as a git command or a script
+
+  - type: textarea
+    id: recovery
+    attributes:
+      label: Did you get it back? How?
+      description: For example from git, a backup, a trash folder, a recovery tool, or not at all.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Your computer
+      options:
+        - Linux
+        - macOS
+        - Windows (WSL)
+        - Other
+
+  - type: checkboxes
+    id: quote
+    attributes:
+      label: Can we quote it?
+      options:
+        - label: You can quote my story, without my name, in the README or posts about Putback
