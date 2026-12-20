@@ -104,7 +104,7 @@ We tested two of the closest alternatives. The results, including where they bea
 - [x] Save and restore engine, with tests
 - [x] zsh hook for `rm`
 - [x] Support for `mv` and `cp`
-- [ ] `list`, `show`, `gc` and `purge`
+- [x] `list`, `show`, `gc` and `purge`
 - [ ] Installer and first release
 - [ ] Later: bash, fish and destructive git commands
 

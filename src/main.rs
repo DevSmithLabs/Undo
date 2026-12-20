@@ -14,10 +14,8 @@ fn main() -> ExitCode {
         Some(Command::Finish { id, exit_code }) => commands::finish(&id, exit_code),
         Some(Command::Gc) => commands::gc(),
         Some(Command::Purge { yes }) => commands::purge(yes),
-        // Commands fail until they are really built. A tool people trust with
-        // their files must never claim to have done something it did not do.
-        Some(Command::List) => not_built("list"),
-        Some(Command::Show { .. }) => not_built("show"),
+        Some(Command::List { all }) => commands::list(all),
+        Some(Command::Show { id }) => commands::show_action(&id),
     };
     match result {
         Ok(code) => code,
@@ -28,8 +26,4 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-fn not_built(what: &str) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    Err(format!("{what} is not built yet, so nothing was done").into())
 }
