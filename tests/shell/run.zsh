@@ -176,6 +176,7 @@ expect_gone a.txt
 expect_gone b.txt
 expect_warnings 1
 expect_stderr 'not found'
+expect_stderr 'Reinstall Putback, or remove its line from ~/.zshrc'
 finish_test
 
 begin "engine fails: rm still runs, with a warning, and finish is skipped"

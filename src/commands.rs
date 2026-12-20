@@ -152,8 +152,10 @@ pub fn purge(yes: bool) -> Result {
 /// Reverses the last action that can still be reversed.
 pub fn undo() -> Result {
     let store = open_store()?;
-    for id in store.ids()? {
-        let action = match store.load(&id) {
+    let ids = store.ids()?;
+    for id in &ids {
+        let id = id.as_str();
+        let action = match store.load(id) {
             Ok(action) => action,
             // Do not let one damaged record block everything before it.
             Err(error) => {
@@ -164,7 +166,7 @@ pub fn undo() -> Result {
         if action.state == State::Undone {
             continue;
         }
-        let outcomes = match restore(&store, &id) {
+        let outcomes = match restore(&store, id) {
             // Another terminal got to it first.
             Err(
                 putback::error::Error::AlreadyUndone(_) | putback::error::Error::NoSuchAction(_),
@@ -179,7 +181,19 @@ pub fn undo() -> Result {
         }
         return Ok(report(&action, &outcomes));
     }
-    println!("Nothing to undo.");
+    // Say why, so nobody thinks their files are gone when the hook was
+    // simply not loaded yet.
+    if ids.is_empty() {
+        print(
+            "Nothing to undo. Putback hasn't saved anything yet.\n\
+             It protects rm, mv and cp typed in zsh. If you just installed it, open a new terminal.\n",
+        );
+    } else {
+        print(
+            "Nothing to undo. Everything saved is already back in place.\n\
+             Run `putback list` to see what was saved.\n",
+        );
+    }
     Ok(ExitCode::SUCCESS)
 }
 

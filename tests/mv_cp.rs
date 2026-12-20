@@ -215,7 +215,7 @@ fn cp_of_folders() {
 fn a_copy_under_a_new_name_is_left_alone() {
     let home = Home::new();
     let out = home.shell("echo A > a; cp a b; putback");
-    assert_eq!(stdout(&out), "Nothing to undo.\n");
+    assert!(stdout(&out).starts_with("Nothing to undo. Putback hasn't saved anything yet.\n"));
     assert_eq!(cat(&home, "b"), "A\n");
     assert_eq!(home.actions(), 0);
 }
