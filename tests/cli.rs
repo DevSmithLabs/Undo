@@ -56,7 +56,14 @@ fn undoing_again_goes_one_step_further_back() {
     let out = home.shell("echo A > a; echo B > b; rm a; rm b; putback; putback; cat a b; putback");
     let text = stdout(&out);
     assert!(text.contains("A\nB\n"), "{text}");
-    assert!(text.ends_with("Nothing to undo.\n"), "{text}");
+    // Both were saved and both are back, so there is nothing left.
+    assert!(
+        text.ends_with(
+            "Nothing to undo. Everything saved is already back in place.\n\
+             Run `putback list` to see what was saved.\n"
+        ),
+        "{text}"
+    );
 }
 
 #[test]
@@ -71,7 +78,11 @@ fn newer_work_is_kept() {
 fn answering_no_leaves_nothing_to_undo() {
     let home = Home::new();
     let out = home.shell("echo A > a; echo n | rm -i a; cat a; putback");
-    assert_eq!(stdout(&out), "A\nNothing to undo.\n");
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("A\nNothing to undo. Putback hasn't saved anything yet.\n"),
+        "{text}"
+    );
     assert_eq!(home.actions(), 0);
 }
 
@@ -187,6 +198,62 @@ fn help_lists_user_commands_and_hides_hook_commands() {
     }
     assert!(stdout(&home.run(["--version"])).contains(env!("CARGO_PKG_VERSION")));
     assert_eq!(home.run(["explode"]).status.code(), Some(2));
+}
+
+#[test]
+fn nothing_to_undo_says_why() {
+    let home = Home::new();
+    let first = stdout(&home.run(None::<&str>));
+    assert_eq!(
+        first,
+        "Nothing to undo. Putback hasn't saved anything yet.\n\
+         It protects rm, mv and cp typed in zsh. If you just installed it, open a new terminal.\n"
+    );
+    let later = stdout(&home.shell("echo A > a; rm a; putback >/dev/null; putback"));
+    assert!(
+        later.starts_with("Nothing to undo. Everything saved is already back in place.\n"),
+        "{later}"
+    );
+    assert!(later.contains("putback list"), "{later}");
+}
+
+#[test]
+fn errors_explain_what_to_do() {
+    let home = Home::new();
+    // A file where the save folder should be.
+    fs::write(home.0.join("data"), "").unwrap();
+    let out = home.run(["list"]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = stderr(&out);
+    assert!(text.contains("a file is in the way of"), "{text}");
+    assert!(text.contains("Move that file somewhere else"), "{text}");
+    assert!(!text.contains("os error"), "{text}");
+}
+
+#[test]
+fn help_explains_the_basics() {
+    let home = Home::new();
+    let help = stdout(&home.run(["--help"]));
+    for needed in [
+        "Type `putback` on its own to undo your last rm, mv or cp.",
+        "Examples:",
+        "~/.local/share/putback",
+        "kept for 7 days",
+        "not a backup",
+        "uninstall.sh",
+    ] {
+        assert!(help.contains(needed), "--help should mention {needed:?}");
+    }
+    for command in ["list", "show", "gc", "purge"] {
+        let out = home.run([command, "--help"]);
+        assert!(out.status.success(), "{command} --help");
+        assert!(
+            stdout(&out).lines().count() > 5,
+            "{command} --help is too thin"
+        );
+    }
+    assert!(stdout(&home.run(["gc", "--help"])).contains("always kept"));
+    assert!(stdout(&home.run(["purge", "--help"])).contains("nothing can be put back"));
 }
 
 // ---- list and show
@@ -457,7 +524,7 @@ fn purge_never_removes_anything_without_a_yes() {
     let text = stdout(&out);
     assert!(text.starts_with("Removed 2 saved actions"), "{text}");
     assert!(
-        text.ends_with("Nothing to remove.\nNothing to undo.\n"),
+        text.contains("Nothing to remove.\nNothing to undo. Putback hasn't saved anything yet.\n"),
         "{text}"
     );
 }

@@ -50,7 +50,7 @@ _putback_run() {
     fi
   elif (( ! _putback_missing_warned )); then
     _putback_missing_warned=1
-    _putback_warn "engine '$PUTBACK_BIN' not found, so '$cmd' is not protected in this shell."
+    _putback_warn "engine '$PUTBACK_BIN' not found, so '$cmd' is not protected in this shell. Reinstall Putback, or remove its line from ~/.zshrc to turn it off."
   fi
 
   # Step 2. `command` skips our function and any alias, so this runs the real rm, mv or cp.

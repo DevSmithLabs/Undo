@@ -62,11 +62,26 @@ impl Store {
     /// Opens the store, creating it if needed, and makes sure it is private.
     pub fn open(root: &Path) -> Result<Self> {
         let actions = root.join("actions");
-        DirBuilder::new()
+        match DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&actions)
-            .context(|| format!("create {}", actions.display()))?;
+        {
+            // A file is where a folder should be, at `actions` or above it.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::AlreadyExists | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                let why = format!(
+                    "a file is in the way of {}. Move that file somewhere else and try again",
+                    actions.display()
+                );
+                return Err(Error::UnsafeStore(why));
+            }
+            other => other.context(|| format!("create {}", actions.display()))?,
+        }
 
         let meta =
             fs::symlink_metadata(&actions).context(|| format!("check {}", actions.display()))?;
