@@ -120,11 +120,23 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 
 # ---------- get the engine and the hooks ----------
 
+# A download that can't connect, or gets no data for this many seconds, is
+# tried again, up to 3 times in all. A slow download that keeps moving is
+# never cut off. Tests set PUTBACK_DOWNLOAD_TIMEOUT to keep this short.
+timeout=${PUTBACK_DOWNLOAD_TIMEOUT:-20}
+case $timeout in '' | *[!0-9]* | 0) die "PUTBACK_DOWNLOAD_TIMEOUT must be a whole number of seconds." ;; esac
+
 download() {
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$1" -o "$2"
+    curl -fsSL --connect-timeout "$timeout" --speed-limit 1 --speed-time "$timeout" \
+      --retry 2 --retry-delay 1 "$1" -o "$2"
   elif command -v wget >/dev/null 2>&1; then
-    wget -qO "$2" "$1"
+    # BusyBox wget (Alpine) has -T but can't retry, so the loop does that.
+    for try in 1 2 3; do
+      wget -q -T "$timeout" -O "$2" "$1" && return 0
+      [ "$try" = 3 ] || sleep 1
+    done
+    return 1
   else
     die "please install curl or wget first."
   fi
@@ -167,9 +179,9 @@ else
 
   say "Downloading $asset..."
   download "$DOWNLOAD_URL/$asset" "$tmp/$asset" ||
-    die "the download failed. Nothing was installed."
+    die "the download failed or stalled, even after 3 tries. Check your internet connection and run the installer again. Nothing was installed."
   download "$DOWNLOAD_URL/$asset.sha256" "$tmp/$asset.sha256" ||
-    die "the checksum download failed. Nothing was installed."
+    die "the checksum download failed or stalled, even after 3 tries. Check your internet connection and run the installer again. Nothing was installed."
   want=$(cut -d' ' -f1 <"$tmp/$asset.sha256")
   got=$(sha256 "$tmp/$asset")
   [ -n "$want" ] && [ "$want" = "$got" ] ||
