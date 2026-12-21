@@ -54,14 +54,15 @@ begin() {
   failures=()
   # A zsh user unless a test says otherwise. Set explicitly, because bash fills
   # in SHELL from the account when it's unset, which would change the answer.
-  ANSWER='' URL=file://$REL XDG='' ZDOT='' USER_SHELL=/bin/zsh
+  ANSWER='' URL=file://$REL XDG='' ZDOT='' USER_SHELL=/bin/zsh TIMEOUT=''
 }
 
 # The environment a fresh user would have: no ~/.local/bin on PATH.
 env_for() {
   print -r -- HOME=$T/home PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
     PUTBACK_DOWNLOAD_URL=$URL PUTBACK_INSTALL_TTY=${ANSWER:-/nonexistent/tty} \
-    ${XDG:+XDG_DATA_HOME=$XDG} ${ZDOT:+ZDOTDIR=$ZDOT} ${USER_SHELL:+SHELL=$USER_SHELL}
+    ${XDG:+XDG_DATA_HOME=$XDG} ${ZDOT:+ZDOTDIR=$ZDOT} ${USER_SHELL:+SHELL=$USER_SHELL} \
+    ${TIMEOUT:+PUTBACK_DOWNLOAD_TIMEOUT=$TIMEOUT}
 }
 
 # install <args>: run the installer the way `curl ... | sh` does, with the
@@ -267,6 +268,31 @@ expect "--help should list --yes" 'grep -q -- "--yes" $T/out'
 install --frobnicate
 expect "unknown option should fail" '(( code != 0 ))'
 expect "and install nothing" '[[ ! -e $bin ]]'
+finish_test
+
+begin "a download that stalls is tried 3 times, then fails clearly instead of hanging"
+set_paths
+# A server that takes each connection and never answers, and writes down
+# how many it got.
+perl -MIO::Socket::INET -e '
+  my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 0, Listen => 5, ReuseAddr => 1) or die;
+  open my $f, ">", $ARGV[0]; print $f $s->sockport; close $f;
+  my ($n, @open) = (0);
+  while (my $c = $s->accept) { push @open, $c; $n++; open my $g, ">", $ARGV[1]; print $g $n; close $g }
+' $T/port $T/count &
+stall=$!
+for _ in {1..50}; do [[ -s $T/port ]] && break; sleep 0.1; done
+URL=http://127.0.0.1:$(<$T/port)
+integer started=$SECONDS
+TIMEOUT=1
+install --yes
+integer took=$(( SECONDS - started ))
+kill $stall 2>/dev/null; wait $stall 2>/dev/null
+expect "installer should fail" '(( code != 0 ))'
+expect "it should give up within 30 seconds (took ${took}s)" '(( took < 30 ))'
+expect "it should try 3 times (tried $(<$T/count 2>/dev/null))" '[[ $(<$T/count) == 3 ]]'
+expect "it should say the download stalled" 'grep -q "failed or stalled" $T/err'
+expect "and install nothing" '[[ ! -e $bin && ! -e $rc ]]'
 finish_test
 
 # ---------- uninstalling ----------
