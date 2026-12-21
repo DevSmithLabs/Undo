@@ -13,13 +13,16 @@ Read these first:
 1. [docs/competition.md](docs/competition.md): what already exists and where we differ
 2. [Shared agreement](mannietech.md#shared-agreement): how your hooks talk to the engine
 
-## Start here
+## Now: 0.1.0 is released
 
-None of these need the engine to be finished.
+[putback 0.1.0](https://github.com/DevSmithLabs/putback/releases/tag/v0.1.0) is out, built by the release workflow you wrote. It installs and works on Linux and macOS, as checked by that workflow and by hand on a clean Linux system.
 
-1. ~~Fix the README.~~ Done. Keep it accurate as features land.
-2. **Set up CI.** Use GitHub Actions to build and test on Linux and macOS for every pull request. Neither of us has a Mac, so this is our only regular Mac testing. It needs the Rust skeleton from mannietech, which comes first.
-3. **Write the `rm` hook for zsh.** Start with the most important test: if our tool is missing or crashes, `rm` still works normally.
+Before we launch publicly:
+
+1. **Use it every day.** Install it the way a user would, with the command in the README, and use it for about a week. Report anything odd as an issue.
+2. **Find two Mac users** to install it and try it. Nobody has used it on a real Mac yet.
+3. **Collect stories** from at least 5 developers about files they lost to `rm`, `mv` or `cp`.
+4. **Then post the launch posts.** mannietech has drafts for Hacker News, Reddit and X.
 
 ## Your tasks
 
@@ -31,7 +34,9 @@ None of these need the engine to be finished.
 - [x] (d) `--help` text and clear error messages
 - [x] (e) Installer and uninstaller
 - [x] (e) MIT license, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue and PR templates
-- [ ] (e) Demo GIF and launch posts
+- [x] (e) Animated demo in the README
+- [x] (e) First release, 0.1.0
+- [ ] (e) Launch posts, after Mac testing and a week of daily use
 
 ## How the hook works
 
