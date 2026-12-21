@@ -21,7 +21,7 @@ These come from the [README](README.md#safety-rules), and every pull request is 
 
 ## Setting up
 
-You need Linux or macOS, zsh, and Rust 1.89 or newer ([rustup.rs](https://rustup.rs)). On Windows, use WSL.
+You need Linux or macOS, zsh, bash, and Rust 1.89 or newer ([rustup.rs](https://rustup.rs)). On Windows, use WSL.
 
 ```sh
 git clone https://github.com/DevSmithLabs/putback
@@ -40,6 +40,8 @@ cargo test
 
 zsh tests/shell/run.zsh       # the zsh hooks, with a fake engine
 zsh tests/shell/e2e.zsh       # the real hook, engine and rm, mv, cp, then putback
+HOOK_SHELL=bash zsh tests/shell/run.zsh   # the same two, for the bash hooks
+HOOK_SHELL=bash zsh tests/shell/e2e.zsh
 zsh tests/install/run.zsh     # the installer and uninstaller
 ```
 
@@ -51,6 +53,7 @@ The shell tests use temporary folders and a temporary `HOME`. They never touch y
 | :-- | :-- |
 | `src/` | The engine, in Rust. [docs/architecture.md](docs/architecture.md) explains how it works. |
 | `shell/putback.zsh` | The zsh hooks that wrap `rm`, `mv` and `cp` |
+| `shell/putback.bash` | The same hooks for bash, 3.2 and newer |
 | `tests/` | Engine tests (`*.rs`), shell tests (`shell/`) and installer tests (`install/`) |
 | `install.sh`, `uninstall.sh` | The installer and uninstaller |
 | `.github/workflows/` | CI, and the release workflow |

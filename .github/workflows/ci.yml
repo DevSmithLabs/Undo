@@ -58,5 +58,14 @@ jobs:
       - name: End-to-end tests (real hook, engine and rm)
         run: zsh tests/shell/e2e.zsh
 
+      # /bin/bash is bash 5 on Linux, and bash 3.2 on macOS: the oldest we support.
+      - name: Hook tests in bash (fake engine)
+        run: zsh tests/shell/run.zsh
+        env: { HOOK_SHELL: bash, HOOK_BASH: /bin/bash }
+
+      - name: End-to-end tests in bash (real hook, engine and rm)
+        run: zsh tests/shell/e2e.zsh
+        env: { HOOK_SHELL: bash, HOOK_BASH: /bin/bash }
+
       - name: Installer and uninstaller tests
         run: zsh tests/install/run.zsh

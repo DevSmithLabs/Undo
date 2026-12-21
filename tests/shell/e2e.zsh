@@ -7,6 +7,8 @@
 #   cargo build
 #   zsh tests/shell/e2e.zsh                 # uses target/debug/putback
 #   zsh tests/shell/e2e.zsh path/to/putback    # or name another build
+#   HOOK_SHELL=bash zsh tests/shell/e2e.zsh    # the bash hook instead
+#   (HOOK_BASH=/bin/bash picks which bash; on macOS that one is bash 3.2.)
 #
 # Saved copies go to a temporary HOME, never to yours.
 # Works on Linux and macOS. Exit code is 0 only if every test passes.
@@ -16,7 +18,9 @@ setopt extended_glob
 zmodload -F zsh/stat b:zstat
 
 ROOT=${0:A:h:h:h}
-HOOK=$ROOT/shell/putback.zsh
+HOOK_SHELL=${HOOK_SHELL:-zsh}
+[[ $HOOK_SHELL == (zsh|bash) ]] || { print -u2 "HOOK_SHELL must be zsh or bash"; exit 2 }
+HOOK=$ROOT/shell/putback.$HOOK_SHELL
 ENGINE=${1:-$ROOT/target/debug/putback}
 ENGINE=${ENGINE:A}
 if [[ ! -x $ENGINE ]]; then
@@ -39,14 +43,25 @@ begin() {
   failures=()
 }
 
-# sh <zsh code>: a fresh zsh with only the hook loaded, inside $T/work.
-# `putback` runs the engine under test.
-sh() {
+# with_hook <code>: run the code in a fresh shell (the one under test) that
+# has only the hook loaded, inside $T/work. `putback` runs the engine under test.
+with_hook() {
+  local setup="source ${(q)HOOK}; putback() { ${(q)ENGINE} \"\$@\"; }"
   (
     cd $T/work &&
-      HOME=$T/home XDG_DATA_HOME= PUTBACK_BIN=$ENGINE \
-        zsh -f -c "source ${(q)HOOK}; putback() { command ${(q)ENGINE} \"\$@\" }; $1"
-  ) >$T/out 2>$T/err
+      if [[ $HOOK_SHELL == bash ]]; then
+        HOME=$T/home XDG_DATA_HOME= PUTBACK_BIN=$ENGINE ${HOOK_BASH:-bash} --norc --noprofile -c "$setup
+$1"
+      else
+        HOME=$T/home XDG_DATA_HOME= PUTBACK_BIN=$ENGINE zsh -f -c "$setup
+$1"
+      fi
+  )
+}
+
+# sh <code>: with_hook, with its output kept for the checks.
+sh() {
+  with_hook $1 >$T/out 2>$T/err
   code=$?
 }
 
@@ -129,11 +144,7 @@ finish_test
 begin "rm -i answered 'no': nothing is deleted and there is nothing to undo"
 print -r -- "keep me" >$T/work/keep.txt
 print n >$T/answer
-(
-  cd $T/work &&
-    HOME=$T/home XDG_DATA_HOME= PUTBACK_BIN=$ENGINE \
-      zsh -f -c "source ${(q)HOOK}; rm -i keep.txt" <$T/answer
-) >$T/out 2>$T/err
+with_hook 'rm -i keep.txt' <$T/answer >$T/out 2>$T/err
 expect "keep.txt should still exist" '[[ -e $T/work/keep.txt ]]'
 sh 'putback'
 expect "undo should say there is nothing to undo" 'grep -q "Nothing to undo" $T/out'
@@ -257,11 +268,7 @@ begin "mv -i answered 'no': nothing changes and there is nothing to undo"
 print -r -- "mine" >$T/work/a
 print -r -- "theirs" >$T/work/b
 print n >$T/answer
-(
-  cd $T/work &&
-    HOME=$T/home XDG_DATA_HOME= PUTBACK_BIN=$ENGINE \
-      zsh -f -c "source ${(q)HOOK}; mv -i a b" <$T/answer
-) >$T/out 2>$T/err
+with_hook 'mv -i a b' <$T/answer >$T/out 2>$T/err
 expect "b should be untouched" '[[ $(<$T/work/b) == theirs ]]'
 sh 'putback'
 expect "undo should say there is nothing to undo" 'grep -q "Nothing to undo" $T/out'

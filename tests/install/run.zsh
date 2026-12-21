@@ -27,11 +27,21 @@ REL=$(mktemp -d)
 case $(uname -s) in Linux) os=unknown-linux-musl ;; Darwin) os=apple-darwin ;; esac
 case $(uname -m) in x86_64 | amd64) arch=x86_64 ;; arm64 | aarch64) arch=aarch64 ;; esac
 ASSET=putback-$arch-$os.tar.gz
-mkdir $REL/pkg
-cp $ENGINE $ROOT/shell/putback.zsh $ROOT/uninstall.sh $REL/pkg/
-tar -czf $REL/$ASSET -C $REL/pkg putback putback.zsh uninstall.sh
-if (( $+commands[sha256sum] )); then sum=$(sha256sum $REL/$ASSET); else sum=$(shasum -a 256 $REL/$ASSET); fi
-print -r -- "${sum%% *}  $ASSET" >$REL/$ASSET.sha256
+# fake_release <folder> <files...>: a release holding these files.
+fake_release() {
+  local dir=$1 sum
+  shift
+  mkdir -p $dir/pkg
+  cp $ENGINE $ROOT/uninstall.sh $dir/pkg/
+  cp $@ $dir/pkg/
+  tar -czf $dir/$ASSET -C $dir/pkg $(cd $dir/pkg && print -r -- *)
+  if (( $+commands[sha256sum] )); then sum=$(sha256sum $dir/$ASSET); else sum=$(shasum -a 256 $dir/$ASSET); fi
+  print -r -- "${sum%% *}  $ASSET" >$dir/$ASSET.sha256
+}
+fake_release $REL $ROOT/shell/putback.zsh $ROOT/shell/putback.bash
+# Like 0.1.0: no bash hook yet.
+REL_OLD=$REL/old
+fake_release $REL_OLD $ROOT/shell/putback.zsh
 trap 'rm -rf $REL' EXIT
 
 # ---------- helpers ----------
@@ -42,14 +52,16 @@ begin() {
   T=${T:A}
   mkdir $T/home
   failures=()
-  ANSWER='' URL=file://$REL XDG='' ZDOT=''
+  # A zsh user unless a test says otherwise. Set explicitly, because bash fills
+  # in SHELL from the account when it's unset, which would change the answer.
+  ANSWER='' URL=file://$REL XDG='' ZDOT='' USER_SHELL=/bin/zsh
 }
 
 # The environment a fresh user would have: no ~/.local/bin on PATH.
 env_for() {
   print -r -- HOME=$T/home PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
     PUTBACK_DOWNLOAD_URL=$URL PUTBACK_INSTALL_TTY=${ANSWER:-/nonexistent/tty} \
-    ${XDG:+XDG_DATA_HOME=$XDG} ${ZDOT:+ZDOTDIR=$ZDOT}
+    ${XDG:+XDG_DATA_HOME=$XDG} ${ZDOT:+ZDOTDIR=$ZDOT} ${USER_SHELL:+SHELL=$USER_SHELL}
 }
 
 # install <args>: run the installer the way `curl ... | sh` does, with the
@@ -70,6 +82,14 @@ answer() { print -r -- $1 >$T/answer; ANSWER=$T/answer }
 # user_shell <code>: a new zsh that reads ~/.zshrc, like opening a terminal.
 user_shell() {
   (cd $T/home && env -i $(env_for) zsh -f -c "source ${ZDOT:-$T/home}/.zshrc; $1") >$T/out 2>$T/err
+  code=$?
+}
+
+# bash_shell <code>: a new interactive bash that reads its startup file, like
+# opening a terminal. Only its stdout is checked: without a real terminal,
+# bash -i always warns about job control.
+bash_shell() {
+  (cd $T/home && env -i $(env_for) bash --norc --noprofile -i -c "source $bashrc; $1") >$T/out 2>$T/err
   code=$?
 }
 
@@ -97,8 +117,10 @@ set_paths() {
   data=${XDG:-$T/home/.local/share}/putback
   rc=${ZDOT:-$T/home}/.zshrc
   bin=$T/home/.local/bin/putback
+  [[ $(uname -s) == Darwin ]] && bashrc=$T/home/.bash_profile || bashrc=$T/home/.bashrc
 }
-our_lines() { grep -c 'added by the Putback installer' $rc 2>/dev/null || print 0 }
+# How many of our lines ~/.zshrc has. (grep -c prints 0 and fails when there are none.)
+our_lines() { local n; n=$(grep -c 'added by the Putback installer' $rc 2>/dev/null); print -r -- ${n:-0} }
 
 # ---------- installing ----------
 
@@ -317,6 +339,85 @@ uninstall --yes
 expect "uninstaller should fail" '(( code != 0 ))'
 expect "the engine should still be there" '[[ -x $bin ]]'
 finish_test
+
+# ---------- bash ----------
+
+begin "a bash user: both lines are shown, one question adds both, and bash can rm and putback"
+set_paths
+print -r -- "export EDITOR=vim" >$bashrc
+answer y
+install
+expect "installer should succeed" '(( code == 0 ))'
+expect "both lines should be shown before one question" '[[ $(<$T/out) == *"these lines will be added"*.zshrc*.bash*"Add them? [Y/n]"* ]]'
+expect "the bash hook should be installed" '[[ -f $data/shell/putback.bash && -f $data/shell/init.bash ]]'
+expect "exactly one line should be added to the bash file" '(( $(grep -c "added by the Putback installer" $bashrc) == 1 ))'
+expect "the user's own line should still be first" '[[ $(head -n 1 $bashrc) == "export EDITOR=vim" ]]'
+expect "zsh should be set up too" '(( $(our_lines) == 1 ))'
+mkdir $T/home/project && print -r -- "work" >$T/home/project/notes
+bash_shell 'rm -r project; putback; type -t rm'
+expect "rm + putback in a new bash terminal should bring project/ back" '[[ $(<$T/home/project/notes) == work ]]'
+expect "rm should be our function in bash" 'grep -qx function $T/out'
+finish_test
+
+begin "bash scripts keep the plain rm: only terminals you type in get the hook"
+set_paths
+touch $bashrc
+install --yes
+print -r -- "source $bashrc; type -t rm" >$T/script.bash
+(cd $T/home && env -i $(env_for) bash --norc --noprofile $T/script.bash) >$T/out 2>$T/err
+expect "a script should still see the plain rm (a file, not our function)" 'grep -qx file $T/out'
+finish_test
+
+begin "SHELL is bash and there's no bash startup file yet: it is created with our line"
+set_paths
+USER_SHELL=/bin/bash
+install --yes
+expect "the bash file should hold our line" '(( $(grep -c "added by the Putback installer" $bashrc 2>/dev/null) == 1 ))'
+finish_test
+
+begin "a zsh user who doesn't use bash: no bash startup file is created"
+set_paths
+USER_SHELL=/bin/zsh
+install --yes
+expect "zsh should be set up" '(( $(our_lines) == 1 ))'
+expect "no bash startup file should be created" '[[ ! -e $bashrc ]]'
+finish_test
+
+begin "a release without the bash hook (0.1.0) still installs, for zsh only"
+set_paths
+touch $bashrc
+URL=file://$REL_OLD
+install --yes
+expect "installer should succeed" '(( code == 0 ))'
+expect "zsh should be set up" '(( $(our_lines) == 1 ))'
+expect "the bash file should be left alone" '[[ ! -s $bashrc ]]'
+uninstall --yes
+expect "uninstall should succeed" '(( code == 0 ))'
+expect "the zsh line should be gone" '(( $(our_lines) == 0 ))'
+finish_test
+
+begin "uninstall removes the bash line too, and leaves the user's lines exactly"
+set_paths
+print -r -- "export EDITOR=vim" >$bashrc
+cp $bashrc $T/bashrc.before
+install --yes
+uninstall --yes
+expect "uninstaller should succeed" '(( code == 0 ))'
+expect "the bash file should be byte-for-byte what it was" 'cmp -s $bashrc $T/bashrc.before'
+bash_shell 'type -t rm'
+expect "rm should be plain in bash again" 'grep -qx file $T/out'
+finish_test
+
+if [[ $(uname -s) == Darwin ]]; then
+  begin "macOS: no ~/.bash_profile is created when ~/.profile exists, so bash still reads it"
+  set_paths
+  print -r -- "export FROM_PROFILE=1" >$T/home/.profile
+  USER_SHELL=/bin/bash
+  install --yes
+  expect "~/.bash_profile should not be created" '[[ ! -e $T/home/.bash_profile ]]'
+  expect "it should say which line to add, and where" 'grep -q ".profile" $T/out'
+  finish_test
+fi
 
 # ---------- summary ----------
 
