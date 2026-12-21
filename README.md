@@ -11,7 +11,7 @@
 
 <p>
 <img height="26" alt="Built with Rust 1.89 or newer" src="https://img.shields.io/badge/Rust-1.89%2B-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=rust&logoColor=white">
-<img height="26" alt="Shell: zsh" src="https://img.shields.io/badge/Shell-zsh-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=zsh&logoColor=white">
+<img height="26" alt="Shells: zsh and bash" src="https://img.shields.io/badge/Shell-zsh%20%7C%20bash-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=gnubash&logoColor=white">
 <img height="26" alt="Runs on Linux" src="https://img.shields.io/badge/Linux-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=linux&logoColor=white">
 <img height="26" alt="macOS support is early and needs testers" src="https://img.shields.io/badge/macOS-early-2F74FF?style=for-the-badge&labelColor=0d1b2e&logo=apple&logoColor=white">
 <a href="https://github.com/DevSmithLabs/putback/actions/workflows/ci.yml"><img height="26" alt="Test results on main" src="https://img.shields.io/github/actions/workflow/status/DevSmithLabs/putback/ci.yml?branch=main&style=for-the-badge&label=Tests&labelColor=0d1b2e&logo=githubactions&logoColor=white"></a>
@@ -31,7 +31,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Putback 0.1.0 is an early release.** It works with zsh on Linux and macOS, and nobody has used it on a real Mac yet. Keep using backups.
+> **Putback 0.2.0 is an early release.** It works with zsh and bash on Linux and macOS, and nobody has used it on a real Mac yet. Keep using backups.
 
 ## Install
 
@@ -39,7 +39,7 @@
 curl -fsSL https://raw.githubusercontent.com/DevSmithLabs/putback/main/install.sh | sh
 ```
 
-It installs for your user only, with no root access, and asks before adding one line to `~/.zshrc`. Open a new terminal afterwards. To remove it, run `sh ~/.local/share/putback/uninstall.sh`.
+It installs for your user only, with no root access, and asks before adding one line to `~/.zshrc`, and to `~/.bashrc` if you use bash (`~/.bash_profile` on macOS). Open a new terminal afterwards. To remove it, run `sh ~/.local/share/putback/uninstall.sh`.
 
 ## Why
 
@@ -54,7 +54,7 @@ Putback is designed to save a copy just before the damage happens. You keep typi
   <img src="assets/putback-demo-dark.svg" width="100%" alt="Six photos are in a folder. When rm -rf photos is typed, Putback saves them to its private store first, and then they are deleted. Typing putback brings them all back.">
 </picture>
 
-1. **A small zsh hook** catches `rm`, `mv` and `cp`. It runs after zsh expands `*.txt` and `$VAR`, so it sees the real file names.
+1. **A small shell hook**, for zsh or bash, catches `rm`, `mv` and `cp`. It runs after the shell expands `*.txt` and `$VAR`, so it sees the real file names.
 2. **The affected files are saved** to a private folder that only you can read. Where the disk supports instant clones, saving takes almost no time or space.
 3. **Your command runs normally.** If saving fails, you get a warning and the command still runs.
 4. **`putback` puts the files back.** Old copies are removed by age and total size.
@@ -91,17 +91,18 @@ Putback is a safety net, not a backup. By design, it won't catch:
 
 Putback never deletes anything, so a copy that `cp` made under a new name stays.
 
-Deleted files will keep using disk space until their saved copies are cleaned up. The first version supports zsh only.
+Deleted files will keep using disk space until their saved copies are cleaned up. Putback works in zsh and bash, including the bash 3.2 that macOS ships. Other shells, such as fish, are not supported yet.
 
 ## Roadmap
 
 - [x] Research existing tools
 - [x] Save and restore engine, with tests
 - [x] zsh hook for `rm`
+- [x] bash support, including the bash 3.2 that macOS ships
 - [x] Support for `mv` and `cp`
 - [x] `list`, `show`, `gc` and `purge`
 - [x] Installer and first release
-- [ ] Later: bash, fish and destructive git commands
+- [ ] Later: fish and destructive git commands
 
 ## Get involved
 

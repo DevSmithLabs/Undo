@@ -2,7 +2,8 @@
 # Removes Putback. Run:  sh ~/.local/share/putback/uninstall.sh
 #
 # Removes exactly what the installer added:
-#   the one line it added to ~/.zshrc (and no other line)
+#   the one line it added to ~/.zshrc, and to ~/.bashrc or ~/.bash_profile
+#   (and no other line)
 #   ~/.local/bin/putback, and the hooks in ~/.local/share/putback/shell/
 #
 # Your saved copies (files Putback can still bring back) are kept unless you
@@ -49,6 +50,9 @@ receipt=$data/install-receipt
 bin=$(sed -n 's/^bin=//p' "$receipt")
 rc=$(sed -n 's/^rc=//p' "$receipt")
 line=$(sed -n 's/^line=//p' "$receipt")
+zsh=$(sed -n 's/^zsh=//p' "$receipt")
+bash_rc=$(sed -n 's/^bash_rc=//p' "$receipt")
+bash_line=$(sed -n 's/^bash_line=//p' "$receipt")
 [ -n "$bin" ] && [ -n "$rc" ] && [ -n "$line" ] || die "$receipt is damaged. Nothing was removed."
 
 ask() {
@@ -86,30 +90,38 @@ if [ -n "$(saved_actions)" ]; then
   fi
 fi
 
-# ---------- 2. the line in ~/.zshrc, and only that line ----------
+# ---------- 2. our line in each startup file, and only that line ----------
 
-if [ -f "$rc" ] && grep -qxF -- "$line" "$rc"; then
-  cp -p "$rc" "$rc.putback-backup"
-  tmp=$(mktemp "${TMPDIR:-/tmp}/putback-rc.XXXXXX")
-  grep -vxF -- "$line" "$rc" >"$tmp" || true
-  # Write the contents back in place: this keeps the file's permissions,
-  # and writes through a symlink rather than replacing it.
-  cat "$tmp" >"$rc"
-  rm -f "$tmp"
-  rm -f "$rc.putback-backup"
-  say "Removed the Putback line from $rc"
-else
-  say "Didn't find the Putback line in $rc, so it was left alone."
-  say "If you changed that line, remove it yourself. It looked like this:"
-  say "  $line"
-fi
+# remove_line <file> <line>
+remove_line() {
+  if [ -f "$1" ] && grep -qxF -- "$2" "$1"; then
+    cp -p "$1" "$1.putback-backup"
+    tmp=$(mktemp "${TMPDIR:-/tmp}/putback-rc.XXXXXX")
+    grep -vxF -- "$2" "$1" >"$tmp" || true
+    # Write the contents back in place: this keeps the file's permissions,
+    # and writes through a symlink rather than replacing it.
+    cat "$tmp" >"$1"
+    rm -f "$tmp"
+    rm -f "$1.putback-backup"
+    say "Removed the Putback line from $1"
+  else
+    say "Didn't find the Putback line in $1, so it was left alone."
+    say "If you changed that line, remove it yourself. It looked like this:"
+    say "  $2"
+  fi
+}
+
+# zsh=off means the installer didn't set up zsh; receipts from before 0.2.0
+# don't say, and always set it up.
+[ "$zsh" = off ] || remove_line "$rc" "$line"
+if [ -n "$bash_rc" ] && [ -n "$bash_line" ]; then remove_line "$bash_rc" "$bash_line"; fi
 
 # ---------- 3. the files the installer added ----------
 
 rm -f "$bin"
 rm -rf "$data/shell"
 rm -f "$receipt"
-say "Removed $bin and the zsh hooks."
+say "Removed $bin and the shell hooks."
 
 rm -f "$data/uninstall.sh"
 # Remove the folder only if nothing is left in it.

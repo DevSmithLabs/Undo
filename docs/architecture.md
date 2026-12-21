@@ -4,11 +4,11 @@ This is for anyone who wants to change the Rust code or check that it is safe. T
 
 ## The idea
 
-Putback has no background program. A zsh function wraps `rm`, `mv` and `cp`, and calls the engine just before and just after the real command.
+Putback has no background program. A zsh or bash function wraps `rm`, `mv` and `cp`, and calls the engine just before and just after the real command.
 
 ```mermaid
 sequenceDiagram
-    participant Hook as zsh hook
+    participant Hook as shell hook
     participant Engine
     participant Store as Private store
     Hook->>Engine: snap rm -- notes
@@ -126,7 +126,7 @@ If one entry fails, the action stays open, and running `putback` again retries o
 | `tests/engine.rs` | Tries to make the engine lose data: full disk, being killed, files changing while saved |
 | `tests/cli.rs` | Runs the real program with the real `rm` |
 | `tests/mv_cp.rs` | Runs hundreds of random `mv` and `cp` commands, undoes them, and compares every file |
-| `tests/shell/` | Tests the zsh hook |
+| `tests/shell/` | Tests the zsh and bash hooks |
 
 The random tests use the same commands every time, so a failure can be repeated. To try new ones, pick any number:
 
