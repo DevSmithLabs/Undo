@@ -20,17 +20,26 @@
 
 <table>
 <tr>
-<td align="center" width="212"><a href="#how-it-works"><b>How it works</b></a></td>
-<td align="center" width="212"><a href="#safety-rules"><b>Safety rules</b></a></td>
-<td align="center" width="212"><a href="#roadmap"><b>Roadmap</b></a></td>
-<td align="center" width="212"><a href="docs/architecture.md"><b>Architecture</b></a></td>
+<td align="center" width="170"><a href="#install"><b>Install</b></a></td>
+<td align="center" width="170"><a href="#how-it-works"><b>How it works</b></a></td>
+<td align="center" width="170"><a href="#safety-rules"><b>Safety rules</b></a></td>
+<td align="center" width="170"><a href="#roadmap"><b>Roadmap</b></a></td>
+<td align="center" width="170"><a href="docs/architecture.md"><b>Architecture</b></a></td>
 </tr>
 </table>
 
 </div>
 
 > [!IMPORTANT]
-> **Putback is in early development, and there is nothing to install yet.** We are building it in Rust for Linux and macOS, starting with zsh. Follow the [roadmap](#roadmap), and keep using backups.
+> **Putback 0.1.0 is an early release.** It works with zsh on Linux and macOS, and nobody has used it on a real Mac yet. Keep using backups.
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/DevSmithLabs/putback/main/install.sh | sh
+```
+
+It installs for your user only, with no root access, and asks before adding one line to `~/.zshrc`. Open a new terminal afterwards. To remove it, run `sh ~/.local/share/putback/uninstall.sh`.
 
 ## Why
 
@@ -52,9 +61,9 @@ Putback is designed to save a copy just before the damage happens. You keep typi
 
 For the details, see [how the engine works](docs/architecture.md).
 
-## Planned commands
+## Commands
 
-| Command | What it will do |
+| Command | What it does |
 | :-- | :-- |
 | `putback` | Reverse the last action |
 | `putback list` | Show recent actions |
@@ -91,7 +100,7 @@ Deleted files will keep using disk space until their saved copies are cleaned up
 - [x] zsh hook for `rm`
 - [x] Support for `mv` and `cp`
 - [x] `list`, `show`, `gc` and `purge`
-- [ ] Installer and first release
+- [x] Installer and first release
 - [ ] Later: bash, fish and destructive git commands
 
 ## Get involved
